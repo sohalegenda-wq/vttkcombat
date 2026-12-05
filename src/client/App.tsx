@@ -133,6 +133,7 @@ export default function App() {
           </div>
         </div>
         <div className="row">
+          <button className="btn" onClick={() => setTab("training")}>Тренировка</button>
           <button className="btn sec" onClick={() => setSheet(<ShopSheet my={my} call={call} />)}>Потратить деньги</button>
           <button className="btn sec" onClick={() => api("/shop/items").then(items =>
             setSheet(<ItemsSheet items={items} st={st} call={call} />))}>Мои вещи</button>
@@ -178,6 +179,7 @@ export default function App() {
       </>
     ),
 
+    training: <TrainingTab my={my} st={st} load={load} />,
     roster: (
       <>
         <div className="sub">{Object.keys(DIV).map(k =>
@@ -273,6 +275,95 @@ const Sheet = ({ children, onClose }: any) => (
     <div className="sheet">{children}<button className="btn gray" onClick={onClose}>Закрыть</button></div>
   </div>
 );
+
+function TrainingTab({ my, st, load }: any) {
+  const [data,setData] = useState<any>(null);
+  const [skill,setSkill] = useState<string>("");
+  const [phase,setPhase] = useState<"idle"|"target"|"tap"|"done">("idle");
+  const [round,setRound] = useState(0);
+  const [hits,setHits] = useState(0);
+  const [misses,setMisses] = useState(0);
+  const [progress,setProgress] = useState(0);
+  const [seconds,setSeconds] = useState(0);
+  const [message,setMessage] = useState("");
+  const [target,setTarget] = useState(0);
+
+  const refresh = () => api("/training/state").then(setData).catch(e=>setMessage(e.message));
+  useEffect(()=>{refresh();},[]);
+  useEffect(()=>{
+    if(phase!=="tap" || !seconds) return;
+    const t=setInterval(()=>setSeconds(v=>Math.max(0,v-1)),1000);
+    return ()=>clearInterval(t);
+  },[phase,seconds>0]);
+  useEffect(()=>{
+    if(phase==="tap" && seconds===0 && (skill==="grap" || skill==="stam")) finish(false);
+  },[seconds,phase]);
+  const start = async (s:string) => {
+    try {
+      const r=await api("/training/start",{skill:s});
+      setSkill(s);setRound(0);setHits(0);setMisses(0);setProgress(0);setMessage("");
+      if(s==="strike"){setPhase("target");setTarget(Date.now());}
+      else {setPhase("tap");setSeconds(s==="grap"?120:150);}
+    } catch(e:any){setMessage(e.message);}
+  };
+  const finish = async (ok:boolean) => {
+    try {
+      const r=await api("/training/finish",{success:ok,failures:misses});
+      setPhase("done");setMessage(r.success?"Успешно! Навык временно улучшен на +2.":"Тренировка не засчитана. Попытки на этот кард ограничены.");
+      refresh();load();
+    } catch(e:any){setMessage(e.message);setPhase("done");}
+  };
+  const hitTarget = () => {
+    if(phase!=="target") return;
+    setHits(v=>v+1);
+    setRound(v=>v+1);
+    if(round+1>=10){finish(misses<=3);return;}
+    setTarget(Date.now());
+  };
+  useEffect(()=>{
+    if(phase!=="target") return;
+    const timer=setTimeout(()=>{
+      setMisses(v=>{
+        const next=v+1;
+        if(round+1>=10){finish(next<=3);}
+        else {setRound(r=>r+1);setTarget(Date.now());}
+        return next;
+      });
+    },2000);
+    return ()=>clearTimeout(timer);
+  },[target,phase]);
+  const tap = () => {
+    if(phase!=="tap") return;
+    setProgress(v=>{
+      const n=Math.min(100,v+5);
+      if(n>=100) finish(true);
+      return n;
+    });
+  };
+  if(!data) return <div className="card">Загрузка тренировки…</div>;
+  const labels:any={strike:"Ударная техника",grap:"Борьба",stam:"Выносливость"};
+  return <div className="card">
+    <h2>Тренировка</h2>
+    <p className="mut">{data.eligible ? "Дерется в следующем карде. Доступен один выбранный навык." : data.reason}</p>
+    {data.session && <p className="mut">Попытки использованы: {data.session.tries}/3 · {data.session.completed?"Тренировка завершена":data.session.skill?"Выбран навык: "+labels[data.session.skill]:""}</p>}
+    {phase==="idle" && <>
+      {(["strike","grap","stam"] as string[]).map(s=><button key={s} className="btn sec" disabled={!data.eligible || !!data.session?.completed || (data.session?.tries>0 && data.session.skill!==s) || data.session?.tries>=3} onClick={()=>start(s)}>{labels[s]}</button>)}
+      {data.session?.tries>=3 && <p className="bd">Все три попытки использованы.</p>}
+    </>}
+    {phase==="target" && <div className="card">
+      <h3>Попади в мишень 10 раз</h3><p className="mut">Попытки: {round}/10 · Промахи: {misses}/3</p>
+      <button className="btn" style={{minHeight:110}} onClick={hitTarget}>УДАРЬ МЕНЯ</button>
+    </div>}
+    {phase==="tap" && <div className="card">
+      <h3>{skill==="grap"?"Оттолкни его":"Жми-жми"}</h3>
+      <p className="mut">Время: {Math.floor(seconds/60)}:{String(seconds%60).padStart(2,"0")}</p>
+      <div className="bar"><i style={{width:progress+"%"}} /></div>
+      <button className="btn" style={{minHeight:100}} onClick={tap}>НАЖМИ</button>
+    </div>}
+    {message && <p className={phase==="done"?"ok":"bd"}>{message}</p>}
+    {phase==="done" && <button className="btn" onClick={()=>{setPhase("idle");refresh();}}>Назад</button>}
+  </div>;
+}
 
 function ShopSheet({ my, call }: any) {
   const names: Record<string, string> = { car: "Купить машину", home: "Купить дом", acc: "Купить аксессуары" };

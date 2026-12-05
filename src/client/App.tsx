@@ -497,6 +497,19 @@ function MoreTab({ st, call, setSheet }: any) {
       )}>Топ мажоры</button>
     </div>
 
+    <div className="card">
+      <h3>Весовой лагерь</h3>
+      <p className="mut">Игровая подготовка к турниру и проверка допуска в дивизион. Вес не нужно менять: допуск определяется выбранной категорией бойца.</p>
+      {st.camp ? <>
+        <div className="li"><div className="g"><b>{st.camp.status === "admitted" ? "Допуск подтверждён" : "Лагерь открыт"}</b><span className="mut">Этап {st.camp.stage}/3 · {DIV[my?.div] || "Нет бойца"}</span></div></div>
+        {st.camp.status === "admitted" ? <p className="ok">Боец допущен к турниру в своей весовой категории.</p> :
+          <><p className="mut">{["Техническая подготовка","Восстановление","Проверка регламента"][st.camp.stage] || "Этапы завершены"}</p>
+          <button className="btn" disabled={!my} onClick={() => call("/camp/advance")}>Завершить этап</button></>}
+        <button className="btn sec" disabled={!my || st.camp.stage < 3 || st.camp.status === "admitted"} onClick={() => call("/camp/weighin")}>Пройти взвешивание</button>
+      </> : <><p className="mut">Три игровых этапа, затем проверка категории и получение допуска.</p>
+        <button className="btn" disabled={!my} onClick={() => call("/camp/start")}>Начать лагерь</button></>}
+    </div>
+
     <button className="btn sec" onClick={() => setSheet(
       <><h3>Лазарет</h3><p className="mut">Тут все травмированные. Если ты здесь, можешь заплатить за травму.</p>
         {injured.length ? injured.map((f: any) => (

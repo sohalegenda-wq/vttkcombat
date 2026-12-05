@@ -1,4 +1,4 @@
-import { Env, getUser, isAdmin, tg } from "./auth";
+import { Env, getUser, tg } from "./auth";
 import { SEED } from "./fighters";
 export { FightRoom } from "./room";
 
@@ -37,12 +37,23 @@ export default {
 
     const me = await getUser(req, env);
     if (!me) return bad("Юзернейм недостоверный", 401);
-    const admin = isAdmin(env, me.username);
     const db = env.DB;
+    let role: string | null = null;
+    let admin = false;
     const body = req.method === "POST" ? await req.json().catch(() => ({})) as any : {};
     const need = (cond: boolean) => { if (!cond) throw new Error("forbidden"); };
 
     try {
+      await db.prepare("CREATE TABLE IF NOT EXISTS admin_roles (username TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('owner','chief_admin','admin','moderator')), created_by TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
+      await db.prepare("CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, details TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
+      const configured = env.ADMINS.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+      if (configured.length) {
+        await db.prepare("INSERT OR IGNORE INTO admin_roles (username,role,created_by) VALUES (?1,'owner','system')").bind(configured[0]).run();
+        for (const name of configured.slice(1)) await db.prepare("INSERT OR IGNORE INTO admin_roles (username,role,created_by) VALUES (?1,'admin','system')").bind(name).run();
+      }
+      const roleRow = await db.prepare("SELECT role FROM admin_roles WHERE username=?").bind(me.username).first<any>();
+      role = roleRow?.role || null;
+      admin = role === "owner" || role === "chief_admin" || role === "admin";
       switch (path) {
         case "/api/state": {
           await db.prepare(
@@ -66,8 +77,44 @@ export default {
             "JOIN fighters f ON f.id=u.fighter_id"
           ).all()).results;
           const camp = user?.fighter_id ? await db.prepare("SELECT * FROM fighter_camps WHERE fighter_id=? AND status!='closed' ORDER BY id DESC LIMIT 1").bind(user.fighter_id).first() : null;
-          return json({ me: me.username, admin, user, fighters, bouts, settings, online, bonus, camp,
+          return json({ me: me.username, admin, role, user, fighters, bouts, settings, online, bonus, camp,
             quests: await questState(env, me.username) });
+        }
+
+
+        case "/api/admin/roles": {
+          need(!!role && ["owner","chief_admin","admin"].includes(role));
+          if (body.action === "list") {
+            const rows = await db.prepare("SELECT username,role,created_by,created_at FROM admin_roles ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'chief_admin' THEN 1 WHEN 'admin' THEN 2 ELSE 3 END, username").all();
+            return json(rows.results);
+          }
+          const target = String(body.username || "").replace(/^@/,"").trim().toLowerCase();
+          if (!/^[a-z0-9_]{5,32}$/.test(target)) return bad("Укажите корректный Telegram username");
+          if (body.action === "remove") {
+            const existing = await db.prepare("SELECT role FROM admin_roles WHERE username=?").bind(target).first<any>();
+            if (!existing) return bad("Роль не найдена");
+            if (existing.role === "owner") return bad("Нельзя снять роль владельца");
+            if (role !== "owner" && (existing.role === "chief_admin" || existing.role === "admin")) return bad("Недостаточно прав для снятия этой роли");
+            await db.prepare("DELETE FROM admin_roles WHERE username=?").bind(target).run();
+            await db.prepare("INSERT INTO admin_audit(actor,action,target,details) VALUES(?,?,?,?)").bind(me.username,"role_removed",target,existing.role).run();
+            return json({ok:true});
+          }
+          const nextRole = String(body.role || "");
+          if (!["chief_admin","admin","moderator"].includes(nextRole)) return bad("Недопустимая роль");
+          if (role === "admin" && nextRole !== "moderator") return bad("Администратор может назначать только модераторов");
+          if (role === "chief_admin" && nextRole === "chief_admin") return bad("Главный администратор не может назначать главных администраторов");
+          const existing = await db.prepare("SELECT role FROM admin_roles WHERE username=?").bind(target).first<any>();
+          if (existing?.role === "owner") return bad("Нельзя изменить роль владельца");
+          if (role !== "owner" && existing && ["chief_admin","admin"].includes(existing.role)) return bad("Недостаточно прав для изменения этой роли");
+          await db.prepare("INSERT INTO admin_roles(username,role,created_by) VALUES(?,?,?) ON CONFLICT(username) DO UPDATE SET role=excluded.role,created_by=excluded.created_by")
+            .bind(target,nextRole,me.username).run();
+          await db.prepare("INSERT INTO admin_audit(actor,action,target,details) VALUES(?,?,?,?)").bind(me.username,"role_assigned",target,nextRole).run();
+          return json({ok:true});
+        }
+
+        case "/api/admin/audit": {
+          need(role === "owner" || role === "chief_admin");
+          return json((await db.prepare("SELECT * FROM admin_audit ORDER BY id DESC LIMIT 100").all()).results);
         }
 
         case "/api/seed": {

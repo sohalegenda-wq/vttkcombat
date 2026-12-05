@@ -65,7 +65,8 @@ export default {
             "SELECT u.username, u.fighter_id, f.name, f.img, f.rep_up, f.rep_down FROM users u " +
             "JOIN fighters f ON f.id=u.fighter_id"
           ).all()).results;
-          return json({ me: me.username, admin, user, fighters, bouts, settings, online, bonus,
+          const camp = user?.fighter_id ? await db.prepare("SELECT * FROM fighter_camps WHERE fighter_id=? AND status!='closed' ORDER BY id DESC LIMIT 1").bind(user.fighter_id).first() : null;
+          return json({ me: me.username, admin, user, fighters, bouts, settings, online, bonus, camp,
             quests: await questState(env, me.username) });
         }
 
@@ -303,6 +304,29 @@ export default {
           return json({ ok:true, success:true, skill, bonus:2 });
         }
 
+        case "/api/camp/start": {
+          const f = await myFighter(env, me.username);
+          const active = await db.prepare("SELECT id FROM fighter_camps WHERE fighter_id=? AND status IN ('active','admitted')").bind(f.id).first();
+          if (active) return bad("У бойца уже есть активный лагерь");
+          await db.prepare("INSERT INTO fighter_camps (fighter_id,div,stage,status) VALUES (?,?,0,'active')").bind(f.id,f.div).run();
+          return json({ok:true});
+        }
+        case "/api/camp/advance": {
+          const f = await myFighter(env, me.username);
+          const camp = await db.prepare("SELECT * FROM fighter_camps WHERE fighter_id=? AND status='active' ORDER BY id DESC LIMIT 1").bind(f.id).first<any>();
+          if (!camp) return bad("Сначала начните лагерь");
+          if (camp.stage >= 3) return bad("Все этапы завершены. Пройдите взвешивание");
+          await db.prepare("UPDATE fighter_camps SET stage=stage+1,updated_at=datetime('now') WHERE id=?").bind(camp.id).run();
+          return json({ok:true,stage:camp.stage+1});
+        }
+        case "/api/camp/weighin": {
+          const f = await myFighter(env, me.username);
+          const camp = await db.prepare("SELECT * FROM fighter_camps WHERE fighter_id=? AND status='active' ORDER BY id DESC LIMIT 1").bind(f.id).first<any>();
+          if (!camp || camp.stage < 3) return bad("Сначала завершите три этапа лагеря");
+          if (camp.div !== f.div) return bad("Категория бойца изменилась. Начните новый лагерь");
+          await db.prepare("UPDATE fighter_camps SET status='admitted',weighed_at=datetime('now'),updated_at=datetime('now') WHERE id=?").bind(camp.id).run();
+          return json({ok:true,status:"admitted"});
+        }
         case "/api/history": {
           const r = await db.prepare("SELECT * FROM history WHERE fighter_id=? ORDER BY id DESC").bind(body.id).all();
           return json(r.results);

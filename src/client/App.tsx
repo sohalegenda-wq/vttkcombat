@@ -236,7 +236,7 @@ export default function App() {
       <Header st={st} my={my} />
       <div className="wrap">{screens[tab]}</div>
       <nav>
-        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["fighters", "Бойцы"], ["more", "Ещё"]]
+        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["training", "Тренировка"], ["fighters", "Бойцы"], ["more", "Ещё"]]
           .map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}
       </nav>
 
@@ -465,8 +465,21 @@ function CardTab({ st, call, setSheet, byId }: any) {
               ))}
             </div>
             <div className="row">
-              {st.admin && <><button className="btn gray" onClick={() => result(b)}>Итог</button>
-                <button className="btn gray" onClick={() => call("/bout/delete", { id: b.id })}>Удалить</button></>}
+              {st.admin && <>
+                {!b.winner_id && <button className="btn gray" onClick={() => result(b)}>Итог</button>}
+                <button className="btn gray" onClick={() => setSheet(
+                  <>
+                    <h3>Изменить бой</h3>
+                    <label>Боец 1</label><select id={"ea"+b.id} defaultValue={b.a_id}>{st.fighters.map((f:any)=><option key={f.id} value={f.id}>{f.name}</option>)}</select>
+                    <label>Боец 2</label><select id={"eb"+b.id} defaultValue={b.b_id}>{st.fighters.map((f:any)=><option key={f.id} value={f.id}>{f.name}</option>)}</select>
+                    <label>Турнир</label><input id={"et"+b.id} defaultValue={b.tournament||""}/>
+                    <label>Значимость</label><select id={"ei"+b.id} defaultValue={b.importance}>{["Прелим","Мейн-кард","Со-главный бой","Главный бой"].map(x=><option key={x}>{x}</option>)}</select>
+                    <button className="btn" onClick={()=>call("/bout/update",{id:b.id,a_id:+(document.getElementById("ea"+b.id) as HTMLSelectElement).value,b_id:+(document.getElementById("eb"+b.id) as HTMLSelectElement).value,tournament:(document.getElementById("et"+b.id) as HTMLInputElement).value,importance:(document.getElementById("ei"+b.id) as HTMLSelectElement).value})}>Сохранить</button>
+                  </>
+                )}>Изменить бой</button>
+                {!b.cancelled && <button className="btn gray" onClick={() => call("/bout/cancel", { id: b.id })}>Отменить бой</button>}
+                <button className="btn gray" onClick={() => call("/bout/delete", { id: b.id })}>Удалить</button>
+              </>}
             </div>
           </div>
         );

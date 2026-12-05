@@ -13,7 +13,7 @@
     {
       "binding": "DB",
       "database_name": "vttk-db",
-      "database_id": "ВСТАВЬТЕ_СЮДА_ID_БАЗЫ",
+      "database_id": "bd08a56c-74c6-4e2a-b4ce-66928bfa6237",
       "migrations_dir": "migrations"
     }
   ],

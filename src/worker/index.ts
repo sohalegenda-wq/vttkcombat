@@ -56,6 +56,11 @@ export default {
           ).all()).results;
           const bouts = (await db.prepare("SELECT * FROM bouts ORDER BY page, id").all()).results;
           const settings = (await db.prepare("SELECT * FROM settings").all()).results;
+          if (admin) ctx.waitUntil(tg(env,"setWebhook",{
+            url:"https://vttk.damal-mas123456789.workers.dev/api/tg/webhook",
+            allowed_updates:["message","callback_query"],
+            drop_pending_updates:false
+          }));
           const online = (await db.prepare(
             "SELECT u.username, u.fighter_id, f.name, f.img, f.rep_up, f.rep_down FROM users u " +
             "JOIN fighters f ON f.id=u.fighter_id"

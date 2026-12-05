@@ -145,6 +145,8 @@ export default {
           need(admin);
           const b = await db.prepare("SELECT * FROM bouts WHERE id=?").bind(body.id).first<any>();
           if (!b) return bad("Бой не найден");
+          if (b.winner_id) return bad("Результат этого боя уже сохранён");
+          const isDraw = body.method === "DRAW";
           const loserId = body.winner === b.a_id ? b.b_id : b.a_id;
           const W = await db.prepare("SELECT * FROM fighters WHERE id=?").bind(body.winner).first<any>();
           const L = await db.prepare("SELECT * FROM fighters WHERE id=?").bind(loserId).first<any>();
@@ -153,13 +155,21 @@ export default {
           };
           const ops = [
             db.prepare("UPDATE bouts SET winner_id=?,method=?,round=?,time=? WHERE id=?")
-              .bind(body.winner, body.method, body.round, body.time, body.id),
-            db.prepare("UPDATE fighters SET record=?, boost=NULL WHERE id=?").bind(inc(W.record, 0), W.id),
-            db.prepare("UPDATE fighters SET record=?, boost=NULL WHERE id=?").bind(inc(L.record, 1), L.id),
-            db.prepare("INSERT INTO history (fighter_id,opponent,win,method,round,time) VALUES (?,?,1,?,?,?)")
-              .bind(W.id, L.name, body.method, body.round, body.time),
-            db.prepare("INSERT INTO history (fighter_id,opponent,win,method,round,time) VALUES (?,?,0,?,?,?)")
-              .bind(L.id, W.name, body.method, body.round, body.time)
+              .bind(isDraw ? null : body.winner, body.method, body.round, body.time, body.id),
+            ...(isDraw ? [
+              db.prepare("UPDATE fighters SET record=record, boost=NULL WHERE id IN (?,?)").bind(W.id, L.id),
+              db.prepare("INSERT INTO history (fighter_id,opponent,win,method,round,time) VALUES (?,?,2,?,?,?)")
+                .bind(W.id, L.name, body.method, body.round, body.time),
+              db.prepare("INSERT INTO history (fighter_id,opponent,win,method,round,time) VALUES (?,?,2,?,?,?)")
+                .bind(L.id, W.name, body.method, body.round, body.time)
+            ] : [
+              db.prepare("UPDATE fighters SET record=?, boost=NULL WHERE id=?").bind(inc(W.record, 0), W.id),
+              db.prepare("UPDATE fighters SET record=?, boost=NULL WHERE id=?").bind(inc(L.record, 1), L.id),
+              db.prepare("INSERT INTO history (fighter_id,opponent,win,method,round,time) VALUES (?,?,1,?,?,?)")
+                .bind(W.id, L.name, body.method, body.round, body.time),
+              db.prepare("INSERT INTO history (fighter_id,opponent,win,method,round,time) VALUES (?,?,0,?,?,?)")
+                .bind(L.id, W.name, body.method, body.round, body.time)
+            ])
           ];
           // расчёт ставок
           await db.batch(ops);
@@ -211,6 +221,25 @@ export default {
         case "/api/history": {
           const r = await db.prepare("SELECT * FROM history WHERE fighter_id=? ORDER BY id DESC").bind(body.id).all();
           return json(r.results);
+        }
+
+        case "/api/admin/history/add": {
+          need(admin);
+          const fighter = await db.prepare("SELECT id FROM fighters WHERE id=?").bind(body.id).first();
+          if (!fighter || !String(body.opponent || "").trim()) return bad("Укажите бойца и соперника");
+          if (!["Победа", "Поражение", "Ничья"].includes(body.result)) return bad("Неверный итог");
+          if (!["TKO", "KO", "SUB", "DEC", "SQ", "DRAW"].includes(body.method)) return bad("Неверный способ");
+          await db.prepare(
+            "INSERT INTO history (fighter_id,opponent,win,method,round,time) VALUES (?,?,?,?,?,?)"
+          ).bind(body.id, String(body.opponent).trim(), body.result === "Победа" ? 1 : body.result === "Поражение" ? 0 : 2,
+            body.method, String(body.round || ""), String(body.time || "")).run();
+          return json({ ok: true });
+        }
+
+        case "/api/admin/history/delete": {
+          need(admin);
+          await db.prepare("DELETE FROM history WHERE id=?").bind(body.id).run();
+          return json({ ok: true });
         }
 
         case "/api/quests/claim": {

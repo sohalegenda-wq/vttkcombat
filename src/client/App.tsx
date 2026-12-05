@@ -522,7 +522,15 @@ function MoreTab({ st, call, setSheet }: any) {
           </div>)) : <p className="mut">Пусто</p>}</>
     )}>Лазарет</button>
 
-    {st.admin && <div className="card"><h3>Админ</h3>
+    {st.admin && <div className="card admin-panel">
+      <div className="admin-head"><div><span className="mut">CONTROL CENTER</span><h3>Панель управления</h3></div><span className="pill">ADMIN</span></div>
+      <div className="admin-stats">
+        <div><b>{st.fighters.length}</b><span>Бойцов</span></div>
+        <div><b>{st.fighters.filter((f: any) => f.owner).length}</b><span>Участников</span></div>
+        <div><b>{st.bouts.filter((b: any) => b.page === 0 && !b.winner_id && !b.cancelled).length}</b><span>Боёв в карде</span></div>
+        <div><b>{injured.length}</b><span>В лазарете</span></div>
+      </div>
+      <p className="mut">Управление ростером, турнирами, бойцами и состоянием лиги.</p>
       <button className="btn sec" onClick={() => call("/seed")}>Загрузить 45 бойцов (один раз)</button>
       <button className="btn sec" onClick={() => setSheet(
         <><h3>Бонусы</h3>

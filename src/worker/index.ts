@@ -44,6 +44,7 @@ export default {
     const need = (cond: boolean) => { if (!cond) throw new Error("forbidden"); };
 
     try {
+      await db.prepare("CREATE TABLE IF NOT EXISTS p4p_ranking (position INTEGER PRIMARY KEY CHECK(position BETWEEN 1 AND 15), fighter_id INTEGER NOT NULL UNIQUE, created_by TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS admin_roles (username TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('owner','chief_admin','admin','moderator')), created_by TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, details TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
       const configured = env.ADMINS.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
@@ -66,6 +67,7 @@ export default {
             "FROM fighters f LEFT JOIN injuries i ON i.fighter_id=f.id ORDER BY f.div, f.rank"
           ).all()).results;
           const bouts = (await db.prepare("SELECT * FROM bouts ORDER BY page, id").all()).results;
+          const p4p = (await db.prepare("SELECT p.position, f.* FROM p4p_ranking p JOIN fighters f ON f.id=p.fighter_id ORDER BY p.position").all()).results;
           const settings = (await db.prepare("SELECT * FROM settings").all()).results;
           if (admin) ctx.waitUntil(tg(env,"setWebhook",{
             url:"https://vttk.damal-mas123456789.workers.dev/api/tg/webhook",
@@ -77,11 +79,43 @@ export default {
             "JOIN fighters f ON f.id=u.fighter_id"
           ).all()).results;
           const camp = user?.fighter_id ? await db.prepare("SELECT * FROM fighter_camps WHERE fighter_id=? AND status!='closed' ORDER BY id DESC LIMIT 1").bind(user.fighter_id).first() : null;
-          return json({ me: me.username, admin, role, user, fighters, bouts, settings, online, bonus, camp,
+          return json({ me: me.username, admin, role, user, fighters, bouts, p4p, settings, online, bonus, camp,
             quests: await questState(env, me.username) });
         }
 
 
+        case "/api/p4p/add": {
+          need(admin);
+          const position = Number(body.position);
+          const fighterId = Number(body.fighter_id);
+          if (!Number.isInteger(position) || position < 1 || position > 15) return bad("Место должно быть от 1 до 15");
+          if (!Number.isInteger(fighterId) || fighterId < 1) return bad("Выберите бойца");
+          const fighter = await db.prepare("SELECT id FROM fighters WHERE id=?").bind(fighterId).first();
+          if (!fighter) return bad("Боец не найден");
+          const occupied = await db.prepare("SELECT fighter_id FROM p4p_ranking WHERE position=?").bind(position).first();
+          if (occupied) return bad("Это место уже занято");
+          const already = await db.prepare("SELECT position FROM p4p_ranking WHERE fighter_id=?").bind(fighterId).first();
+          if (already) return bad("Этот боец уже находится в P4P");
+          await db.prepare("INSERT INTO p4p_ranking(position,fighter_id,created_by) VALUES(?,?,?)").bind(position,fighterId,me.username).run();
+          return json({ok:true});
+        }
+        case "/api/p4p/move": {
+          need(admin);
+          const position = Number(body.position);
+          const fighterId = Number(body.fighter_id);
+          if (!Number.isInteger(position) || position < 1 || position > 15) return bad("Место должно быть от 1 до 15");
+          const row = await db.prepare("SELECT position FROM p4p_ranking WHERE fighter_id=?").bind(fighterId).first();
+          if (!row) return bad("Боец не найден в рейтинге P4P");
+          const occupied = await db.prepare("SELECT fighter_id FROM p4p_ranking WHERE position=?").bind(position).first();
+          if (occupied) return bad("Это место занято. Сначала освободите его");
+          await db.prepare("UPDATE p4p_ranking SET position=? WHERE fighter_id=?").bind(position,fighterId).run();
+          return json({ok:true});
+        }
+        case "/api/p4p/remove": {
+          need(admin);
+          await db.prepare("DELETE FROM p4p_ranking WHERE fighter_id=?").bind(Number(body.fighter_id)).run();
+          return json({ok:true});
+        }
         case "/api/admin/roles": {
           need(!!role && ["owner","chief_admin","admin"].includes(role));
           if (body.action === "list") {

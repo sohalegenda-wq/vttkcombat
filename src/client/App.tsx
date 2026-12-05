@@ -286,12 +286,44 @@ const Sheet = ({ children, onClose }: any) => (
   </div>
 );
 
-function TrainingTab({ my, st, load, setSheet }: any) {
+function TrainingTab({ my, st, load }: any) {
   const [botMode,setBotMode]=useState("spar");
   const [inviteMode,setInviteMode]=useState("spar");
   const [username,setUsername]=useState("");
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
+  const [training,setTraining]=useState<any>(null);
+  const [skill,setSkill]=useState("strike");
+  const [active,setActive]=useState(false);
+  const [round,setRound]=useState(0);
+  const [failures,setFailures]=useState(0);
+  const [target,setTarget]=useState(0);
+  const [result,setResult]=useState<any>(null);
+  const directions=["ВЕРХ","НИЗ","ЛЕВО","ПРАВО"];
+  const skills:any={strike:"Ударная техника",grap:"Борьба",stam:"Выносливость"};
+  const refreshTraining=()=>api("/training/state").then(setTraining).catch((e:any)=>setMessage(e.message));
+  useEffect(()=>{refreshTraining();},[]);
+  const nextTarget=()=>setTarget(Math.floor(Math.random()*4));
+  const beginSkill=async()=>{
+    setBusy(true);setMessage("");setResult(null);
+    try {
+      await api("/training/start",{skill});
+      setRound(0);setFailures(0);nextTarget();setActive(true);refreshTraining();
+    } catch(e:any){setMessage(e.message);}
+    finally{setBusy(false);}
+  };
+  const answer=(choice:number)=>{
+    const misses=failures+(choice===target?0:1);
+    if(round>=9){
+      setActive(false);setBusy(true);setFailures(misses);
+      api("/training/finish",{success:misses<=3,failures:misses,attempts:10})
+        .then((r:any)=>{setResult(r);refreshTraining();load();})
+        .catch((e:any)=>setMessage(e.message))
+        .finally(()=>setBusy(false));
+      return;
+    }
+    setFailures(misses);setRound(round+1);nextTarget();
+  };
   const startBot=async()=>{
     setBusy(true);setMessage("");
     try { await api("/fight/bot",{mode:botMode}); load(); }
@@ -304,31 +336,50 @@ function TrainingTab({ my, st, load, setSheet }: any) {
     setBusy(true);setMessage("");
     try {
       const r=await api("/invite",{to,mode:inviteMode});
-      setMessage(r.message||"Приглашение отправлено в Telegram");
-      setUsername("");
+      setMessage(r.message||"Приглашение отправлено в Telegram");setUsername("");
     } catch(e:any){setMessage(e.message);}
     finally{setBusy(false);}
   };
+  if(active) return <div className="card">
+    <p className="mut">ТРЕНИРОВОЧНЫЙ РАУНД · {round+1}/10</p>
+    <h2>{skills[skill]}</h2>
+    <p className="mut">Нажми кнопку, которая совпадает с направлением на экране. Допускается не больше трёх ошибок.</p>
+    <div style={{margin:"22px 0",padding:"28px 12px",borderRadius:20,background:"#101827",color:"#fff",textAlign:"center",fontSize:30,fontWeight:900,letterSpacing:2}}>{directions[target]}</div>
+    <div className="grid">{directions.map((d,i)=><button key={d} className="btn sec" onClick={()=>answer(i)}>{d}</button>)}</div>
+    <p className="mut">Ошибки: {failures} · Осталось раундов: {10-round}</p>
+  </div>;
   return <div className="card">
-    <h2>Тренировка и спарринг</h2>
-    <p className="mut">Проведите тренировочную схватку с ботом или пригласите другого участника VTTK KOMBAT. Результаты тренировок не меняют официальный рекорд.</p>
-    <h3>1. Схватка с ботом</h3>
+    <h2>Тренировка бойца</h2>
+    <p className="mut">Выбери навык и пройди 10 раундов на точность. При результате от 7 правильных ответов навык получает +2 до следующего боя. Официальный рекорд не меняется.</p>
+    {training?.eligible ? <>
+      <h3>Тренировка навыков</h3>
+      {training.session?.completed ? <p className="ok">Тренировка на этот кард уже завершена.</p> : <>
+        <label>Выбери навык</label>
+        <select value={skill} onChange={e=>setSkill(e.target.value)} disabled={(training.session?.tries||0)>0}>
+          <option value="strike">Ударная техника</option><option value="grap">Борьба</option><option value="stam">Выносливость</option>
+        </select>
+        <p className="mut">Попыток на кард: {training.session?.tries||0} из 3. Бонус: +2 к выбранному навыку.</p>
+        <button className="btn" disabled={busy || (training.session?.tries||0)>=3} onClick={beginSkill}>{busy?"Подождите…":"Начать тренировку навыка"}</button>
+      </>}
+    </> : <div className="card" style={{margin:"12px 0",background:"#f4f7fc",boxShadow:"none"}}>
+      <b>Тренировка навыков сейчас недоступна</b><p className="mut">{training?.reason||"Проверяем доступность…"}</p>
+    </div>}
+    {result && <p className={result.success?"ok":"bd"}>{result.success?"Успешно! Навык повышен на +2.":"Не получилось. Попробуй ещё раз, если остались попытки."}</p>}
+    {message && <p className="mut">{message}</p>}
+    <div style={{height:18}} />
+    <h3>Спарринг</h3>
+    <p className="mut">Тренировочная схватка с ботом. Она не влияет на официальный рекорд.</p>
     <label>Режим</label>
-    <select value={botMode} onChange={e=>setBotMode(e.target.value)}>
-      <option value="spar">Спарринг</option><option value="grap">Схватка</option>
-    </select>
+    <select value={botMode} onChange={e=>setBotMode(e.target.value)}><option value="spar">Спарринг</option><option value="grap">Схватка</option></select>
     <button className="btn" disabled={busy} onClick={startBot}>{busy?"Подождите…":"Начать схватку с ботом"}</button>
     <div style={{height:12}} />
-    <h3>2. Вызвать пользователя</h3>
+    <h3>Вызвать пользователя</h3>
     <label>Telegram-юзернейм соперника</label>
     <input value={username} onChange={e=>setUsername(e.target.value)} placeholder="@username" autoCapitalize="none" />
     <label>Режим боя</label>
-    <select value={inviteMode} onChange={e=>setInviteMode(e.target.value)}>
-      <option value="spar">Спарринг</option><option value="grap">Схватка</option>
-    </select>
+    <select value={inviteMode} onChange={e=>setInviteMode(e.target.value)}><option value="spar">Спарринг</option><option value="grap">Схватка</option></select>
     <button className="btn sec" disabled={busy} onClick={invite}>{busy?"Отправка…":"Отправить приглашение"}</button>
-    {message && <p className="mut">{message}</p>}
-    <p className="mut" style={{fontSize:12}}>Сопернику придёт сообщение в Telegram с кнопками «Принять бой» и «Отклонить». Для получения приглашений он должен хотя бы один раз запустить бота VTTK.</p>
+    <p className="mut" style={{fontSize:12}}>Сопернику придёт сообщение в Telegram. Он должен хотя бы один раз запустить бота VTTK.</p>
   </div>;
 }
 

@@ -229,10 +229,11 @@ export default {
 
         case "/api/training/state": {
           const f = await myFighter(env, me.username);
+          const injury = await db.prepare("SELECT fighter_id FROM injuries WHERE fighter_id=?").bind(f.id).first<any>();
           const bout = await db.prepare("SELECT * FROM bouts WHERE page=0 AND cancelled=0 AND winner_id IS NULL AND (a_id=? OR b_id=?) LIMIT 1").bind(f.id, f.id).first<any>();
           const session = await db.prepare("SELECT * FROM training_sessions WHERE fighter_id=?").bind(f.id).first<any>();
-          return json({ eligible: !!bout && !f.champion && !f.inj_type, bout, session: session?.bout_id === bout?.id ? session : null,
-            reason: f.champion ? "Чемпионам тренировки недоступны" : f.inj_type ? "Боец травмирован" : !bout ? "Нет боя в текущем карде" : "" });
+          return json({ eligible: !!bout && !f.champion && !injury, bout, session: session?.bout_id === bout?.id ? session : null,
+            reason: f.champion ? "Чемпионам тренировки недоступны" : injury ? "Боец травмирован" : !bout ? "Нет боя в текущем карде" : "" });
         }
 
         case "/api/training/start": {
@@ -240,7 +241,8 @@ export default {
           const skillMap: Record<string,string> = { strike:"Ударная техника", grap:"Борьба", stam:"Выносливость" };
           if (!skillMap[body.skill]) return bad("Неизвестный навык");
           if (f.champion) return bad("Чемпионам тренировки недоступны");
-          if (f.inj_type) return bad("Травмированный боец не может тренироваться");
+          const injury = await db.prepare("SELECT fighter_id FROM injuries WHERE fighter_id=?").bind(f.id).first<any>();
+          if (injury) return bad("Травмированный боец не может тренироваться");
           const bout = await db.prepare("SELECT * FROM bouts WHERE page=0 AND cancelled=0 AND winner_id IS NULL AND (a_id=? OR b_id=?) LIMIT 1").bind(f.id,f.id).first<any>();
           if (!bout) return bad("Нет боя в текущем карде");
           let session = await db.prepare("SELECT * FROM training_sessions WHERE fighter_id=?").bind(f.id).first<any>();

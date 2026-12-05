@@ -484,12 +484,12 @@ function CardTab({ st, call, setSheet, byId }: any) {
                 </React.Fragment>
               ))}
             </div>
-            {!b.winner_id && !b.cancelled && my && !myPredictions.some((p: any) => p.bout_id === b.id) && <div style={{marginTop:10,padding:10,borderRadius:12,background:"#edf3ff"}}>
+            {!b.winner_id && !b.method && !b.cancelled && my && !myPredictions.some((p: any) => p.bout_id === b.id) && <div style={{marginTop:10,padding:10,borderRadius:12,background:"#edf3ff"}}>
               <b style={{fontSize:13}}>Бесплатный прогноз</b>
               <p className="mut">Выбери победителя. За точный прогноз начисляется 500 игровых единиц. Баланс не списывается.</p>
               <div className="row">{[A,B].map((f:any)=><button key={f.id} className="btn sec" onClick={()=>call("/prediction/add",{bout_id:b.id,picked_fighter_id:f.id})}>Победа {f.name}</button>)}</div>
             </div>}
-            {myPredictions.some((p:any)=>p.bout_id===b.id) && <p className="mut" style={{marginTop:8}}>Ваш прогноз: {byId(myPredictions.find((p:any)=>p.bout_id===b.id).picked_fighter_id)?.name} · {b.winner_id ? (myPredictions.find((p:any)=>p.bout_id===b.id).picked_fighter_id===b.winner_id ? "верно · +500" : "не угадан") : "ожидает результата"}</p>}
+            {myPredictions.some((p:any)=>p.bout_id===b.id) && <p className="mut" style={{marginTop:8}}>Ваш прогноз: {byId(myPredictions.find((p:any)=>p.bout_id===b.id).picked_fighter_id)?.name} · {b.method === "DRAW" ? "ничья" : b.winner_id ? (myPredictions.find((p:any)=>p.bout_id===b.id).picked_fighter_id===b.winner_id ? "верно · +500" : "не угадан") : "ожидает результата"}</p>}
             <div className="row">
               {st.admin && <>
                 {!b.winner_id && <button className="btn gray" onClick={() => result(b)}>Итог</button>}

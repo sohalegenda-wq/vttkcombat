@@ -37,14 +37,18 @@ export default function App() {
   // WebSocket подключаем, когда знаем username
   useEffect(() => {
     if (!st?.me || ws) return;
+    const syncChallenges = () => api("/challenge/pending").catch(()=>{});
     const socket: any = connectWs(st.me, (msg) => {
-      if (msg.t === "online") setOnline(msg.users);
+      if (msg.t === "online") { setOnline(msg.users); syncChallenges(); }
       if (msg.t === "invite") setInvite(msg);
       if (msg.t === "start") { setMatch(msg.match); setInvite(null); }
       socket.handlers.forEach((h: any) => h(msg));
     });
     socket.handlers = [];
     setWs(socket);
+    syncChallenges();
+    const poll = setInterval(syncChallenges, 5000);
+    return () => { clearInterval(poll); socket.close(); };
   }, [st?.me]);
 
   const call = (p: string, b?: any) => api(p, b || {}).then(r => { load(); setSheet(null); return r; })
@@ -179,7 +183,7 @@ export default function App() {
       </>
     ),
 
-    training: <TrainingTab my={my} st={st} load={load} />,
+    training: <TrainingTab my={my} st={st} load={load} setSheet={setSheet} />,
     roster: (
       <>
         <div className="sub">{Object.keys(DIV).map(k =>
@@ -276,92 +280,48 @@ const Sheet = ({ children, onClose }: any) => (
   </div>
 );
 
-function TrainingTab({ my, st, load }: any) {
-  const [data,setData] = useState<any>(null);
-  const [skill,setSkill] = useState<string>("");
-  const [phase,setPhase] = useState<"idle"|"target"|"tap"|"done">("idle");
-  const [round,setRound] = useState(0);
-  const [hits,setHits] = useState(0);
-  const [misses,setMisses] = useState(0);
-  const [progress,setProgress] = useState(0);
-  const [seconds,setSeconds] = useState(0);
-  const [message,setMessage] = useState("");
-  const [target,setTarget] = useState(0);
-
-  const refresh = () => api("/training/state").then(setData).catch(e=>setMessage(e.message));
-  useEffect(()=>{refresh();},[]);
-  useEffect(()=>{
-    if(phase!=="tap" || !seconds) return;
-    const t=setInterval(()=>setSeconds(v=>Math.max(0,v-1)),1000);
-    return ()=>clearInterval(t);
-  },[phase,seconds>0]);
-  useEffect(()=>{
-    if(phase==="tap" && seconds===0 && (skill==="grap" || skill==="stam")) finish(false);
-  },[seconds,phase]);
-  const start = async (s:string) => {
+function TrainingTab({ my, st, load, setSheet }: any) {
+  const [mode,setMode]=useState("grap");
+  const [username,setUsername]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const startBot=async()=>{
+    setBusy(true);setMessage("");
+    try { await api("/fight/bot",{mode}); load(); }
+    catch(e:any){setMessage(e.message);}
+    finally{setBusy(false);}
+  };
+  const invite=async()=>{
+    const to=username.trim().replace(/^@/,"");
+    if(!to){setMessage("Введите Telegram-юзернейм соперника");return;}
+    setBusy(true);setMessage("");
     try {
-      const r=await api("/training/start",{skill:s});
-      setSkill(s);setRound(0);setHits(0);setMisses(0);setProgress(0);setMessage("");
-      if(s==="strike"){setPhase("target");setTarget(Date.now());}
-      else {setPhase("tap");setSeconds(s==="grap"?120:150);}
+      const r=await api("/invite",{to,mode});
+      setMessage(r.message||"Приглашение отправлено в Telegram");
+      setUsername("");
     } catch(e:any){setMessage(e.message);}
+    finally{setBusy(false);}
   };
-  const finish = async (ok:boolean) => {
-    try {
-      const r=await api("/training/finish",{success:ok,failures:misses});
-      setPhase("done");setMessage(r.success?"Успешно! Навык временно улучшен на +2.":"Тренировка не засчитана. Попытки на этот кард ограничены.");
-      refresh();load();
-    } catch(e:any){setMessage(e.message);setPhase("done");}
-  };
-  const hitTarget = () => {
-    if(phase!=="target") return;
-    setHits(v=>v+1);
-    setRound(v=>v+1);
-    if(round+1>=10){finish(misses<=3);return;}
-    setTarget(Date.now());
-  };
-  useEffect(()=>{
-    if(phase!=="target") return;
-    const timer=setTimeout(()=>{
-      setMisses(v=>{
-        const next=v+1;
-        if(round+1>=10){finish(next<=3);}
-        else {setRound(r=>r+1);setTarget(Date.now());}
-        return next;
-      });
-    },2000);
-    return ()=>clearTimeout(timer);
-  },[target,phase]);
-  const tap = () => {
-    if(phase!=="tap") return;
-    setProgress(v=>{
-      const n=Math.min(100,v+5);
-      if(n>=100) finish(true);
-      return n;
-    });
-  };
-  if(!data) return <div className="card">Загрузка тренировки…</div>;
-  const labels:any={strike:"Ударная техника",grap:"Борьба",stam:"Выносливость"};
   return <div className="card">
-    <h2>Тренировка</h2>
-    <p className="mut">{data.eligible ? "Дерется в следующем карде. Доступен один выбранный навык." : data.reason}</p>
-    {data.session && <p className="mut">Попытки использованы: {data.session.tries}/3 · {data.session.completed?"Тренировка завершена":data.session.skill?"Выбран навык: "+labels[data.session.skill]:""}</p>}
-    {phase==="idle" && <>
-      {(["strike","grap","stam"] as string[]).map(s=><button key={s} className="btn sec" disabled={!data.eligible || !!data.session?.completed || (data.session?.tries>0 && data.session.skill!==s) || data.session?.tries>=3} onClick={()=>start(s)}>{labels[s]}</button>)}
-      {data.session?.tries>=3 && <p className="bd">Все три попытки использованы.</p>}
-    </>}
-    {phase==="target" && <div className="card">
-      <h3>Попади в мишень 10 раз</h3><p className="mut">Попытки: {round}/10 · Промахи: {misses}/3</p>
-      <button className="btn" style={{minHeight:110}} onClick={hitTarget}>УДАРЬ МЕНЯ</button>
-    </div>}
-    {phase==="tap" && <div className="card">
-      <h3>{skill==="grap"?"Оттолкни его":"Жми-жми"}</h3>
-      <p className="mut">Время: {Math.floor(seconds/60)}:{String(seconds%60).padStart(2,"0")}</p>
-      <div className="bar"><i style={{width:progress+"%"}} /></div>
-      <button className="btn" style={{minHeight:100}} onClick={tap}>НАЖМИ</button>
-    </div>}
-    {message && <p className={phase==="done"?"ok":"bd"}>{message}</p>}
-    {phase==="done" && <button className="btn" onClick={()=>{setPhase("idle");refresh();}}>Назад</button>}
+    <h2>Тренировка и спарринг</h2>
+    <p className="mut">Проведите тренировочную схватку с ботом или пригласите другого участника VTTK KOMBAT. Результаты тренировок не меняют официальный рекорд.</p>
+    <h3>1. Схватка с ботом</h3>
+    <label>Режим</label>
+    <select value={mode} onChange={e=>setMode(e.target.value)}>
+      <option value="grap">Схватка</option><option value="spar">Спарринг</option>
+    </select>
+    <button className="btn" disabled={busy} onClick={startBot}>{busy?"Подождите…":"Начать схватку с ботом"}</button>
+    <div style={{height:12}} />
+    <h3>2. Вызвать пользователя</h3>
+    <label>Telegram-юзернейм соперника</label>
+    <input value={username} onChange={e=>setUsername(e.target.value)} placeholder="@username" autoCapitalize="none" />
+    <label>Режим боя</label>
+    <select value={mode} onChange={e=>setMode(e.target.value)}>
+      <option value="grap">Схватка</option><option value="spar">Спарринг</option>
+    </select>
+    <button className="btn sec" disabled={busy} onClick={invite}>{busy?"Отправка…":"Отправить приглашение"}</button>
+    {message && <p className="mut">{message}</p>}
+    <p className="mut" style={{fontSize:12}}>Сопернику придёт сообщение в Telegram с кнопками «Принять бой» и «Отклонить». Для получения приглашений он должен хотя бы один раз запустить бота VTTK.</p>
   </div>;
 }
 

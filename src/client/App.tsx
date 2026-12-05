@@ -281,13 +281,14 @@ const Sheet = ({ children, onClose }: any) => (
 );
 
 function TrainingTab({ my, st, load, setSheet }: any) {
-  const [mode,setMode]=useState("grap");
+  const [botMode,setBotMode]=useState("spar");
+  const [inviteMode,setInviteMode]=useState("spar");
   const [username,setUsername]=useState("");
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   const startBot=async()=>{
     setBusy(true);setMessage("");
-    try { await api("/fight/bot",{mode}); load(); }
+    try { await api("/fight/bot",{mode:botMode}); load(); }
     catch(e:any){setMessage(e.message);}
     finally{setBusy(false);}
   };
@@ -296,7 +297,7 @@ function TrainingTab({ my, st, load, setSheet }: any) {
     if(!to){setMessage("Введите Telegram-юзернейм соперника");return;}
     setBusy(true);setMessage("");
     try {
-      const r=await api("/invite",{to,mode});
+      const r=await api("/invite",{to,mode:inviteMode});
       setMessage(r.message||"Приглашение отправлено в Telegram");
       setUsername("");
     } catch(e:any){setMessage(e.message);}
@@ -307,8 +308,8 @@ function TrainingTab({ my, st, load, setSheet }: any) {
     <p className="mut">Проведите тренировочную схватку с ботом или пригласите другого участника VTTK KOMBAT. Результаты тренировок не меняют официальный рекорд.</p>
     <h3>1. Схватка с ботом</h3>
     <label>Режим</label>
-    <select value={mode} onChange={e=>setMode(e.target.value)}>
-      <option value="grap">Схватка</option><option value="spar">Спарринг</option>
+    <select value={botMode} onChange={e=>setBotMode(e.target.value)}>
+      <option value="spar">Спарринг</option><option value="grap">Схватка</option>
     </select>
     <button className="btn" disabled={busy} onClick={startBot}>{busy?"Подождите…":"Начать схватку с ботом"}</button>
     <div style={{height:12}} />
@@ -316,8 +317,8 @@ function TrainingTab({ my, st, load, setSheet }: any) {
     <label>Telegram-юзернейм соперника</label>
     <input value={username} onChange={e=>setUsername(e.target.value)} placeholder="@username" autoCapitalize="none" />
     <label>Режим боя</label>
-    <select value={mode} onChange={e=>setMode(e.target.value)}>
-      <option value="grap">Схватка</option><option value="spar">Спарринг</option>
+    <select value={inviteMode} onChange={e=>setInviteMode(e.target.value)}>
+      <option value="spar">Спарринг</option><option value="grap">Схватка</option>
     </select>
     <button className="btn sec" disabled={busy} onClick={invite}>{busy?"Отправка…":"Отправить приглашение"}</button>
     {message && <p className="mut">{message}</p>}
@@ -573,8 +574,8 @@ function MoreTab({ st, call, setSheet }: any) {
 function FighterEditor({ st, call }: any) {
   const [id, setId] = useState(String(st.fighters[0]?.id || ""));
   const f = st.fighters.find((x: any) => String(x.id) === id);
-  if (!f) return <p className="mut">В ростере пока нет бойцов.</p>;
   const [v, setV] = useState<any>({});
+  if (!f) return <p className="mut">В ростере пока нет бойцов.</p>;
   const value = (k: string) => v[k] !== undefined ? v[k] : (f[k] ?? "");
   const field = (label: string, key: string, type = "text") => (
     <label>{label}<input type={type} value={value(key)} onChange={e => setV((s: any) => ({...s, [key]: type === "number" ? Number(e.target.value) : e.target.value}))} /></label>

@@ -139,9 +139,36 @@ export default function App() {
         </div>
         <div className="row">
           <button className="btn sec" onClick={() => api("/history", { id: my.id }).then(h =>
-            setSheet(<><h3>История боёв</h3>{h.length ? <table><tbody>{h.map((x: any) =>
-              <tr key={x.id}><td>{x.opponent}</td><td className={x.win ? "ok" : "bd"}>{x.win ? "Победа" : "Поражение"}</td>
-                <td>{x.method}</td><td>{x.round}R {x.time}</td></tr>)}</tbody></table> : <p className="mut">Пусто</p>}</>))}>История боёв</button>
+            setSheet(<>
+              <h3>История боёв</h3>
+              {h.length ? <table><tbody>{h.map((x: any) =>
+                <tr key={x.id}>
+                  <td>{x.opponent}</td>
+                  <td className={x.win === 1 ? "ok" : x.win === 0 ? "bd" : "mut"}>
+                    {x.win === 1 ? "Победа" : x.win === 0 ? "Поражение" : "Ничья"}
+                  </td>
+                  <td>{x.method}</td><td>{x.round}R {x.time}</td>
+                  {st.admin && <td><button className="btn gray" onClick={() => call("/admin/history/delete", { id: x.id })}>Удалить</button></td>}
+                </tr>)}</tbody></table> : <p className="mut">Пусто</p>}
+              {st.admin && <button className="btn" onClick={() => setSheet(
+                <>
+                  <h3>Добавить бой в историю</h3>
+                  <label>Соперник</label><input id="histOpponent" placeholder="Имя бойца" />
+                  <label>Итог</label><select id="histResult"><option>Победа</option><option>Поражение</option><option>Ничья</option></select>
+                  <label>Способ</label><select id="histMethod">{["TKO","KO","SUB","DEC","SQ","DRAW"].map(x => <option key={x}>{x}</option>)}</select>
+                  <label>Раунд</label><input id="histRound" placeholder="3" />
+                  <label>Время</label><input id="histTime" placeholder="2:34" />
+                  <button className="btn" onClick={() => call("/admin/history/add", {
+                    id: my.id,
+                    opponent: (document.getElementById("histOpponent") as HTMLInputElement).value,
+                    result: (document.getElementById("histResult") as HTMLSelectElement).value,
+                    method: (document.getElementById("histMethod") as HTMLSelectElement).value,
+                    round: (document.getElementById("histRound") as HTMLInputElement).value,
+                    time: (document.getElementById("histTime") as HTMLInputElement).value
+                  })}>Обновить</button>
+                </>
+              )}>Изменить историю боёв</button>}
+            </>))}>История боёв</button>
         </div>
         <button className="btn red" onClick={() => setSheet(
           <><h3>Освободить бойца? Рекорд и баланс обнулятся.</h3>

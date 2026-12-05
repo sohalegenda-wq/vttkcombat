@@ -29,14 +29,15 @@ export default function Fight({ ws, match, me, onEnd }: any) {
 
   if (result) return (
     <div className="fight">
-      <h2>Победитель: @{result.winner}</h2>
+      <h2>{result.winner === me ? "Вы победили" : "Победитель: @" + result.winner}</h2>
       <p className="mut">{m.mode === "grap"
-        ? `Счёт ${m.p[me]}:${m.p[opp]}` : `Здоровье ${m.hp[me]}% : ${m.hp[opp]}%`} · в рекорд не идёт</p>
-      <h3 style={{ marginTop: 16 }}>Оцените соперника</h3>
-      <div className="row">
-        <button className="btn" onClick={() => onEnd("up")}>👍 Лайк</button>
-        <button className="btn gray" onClick={() => onEnd("down")}>👎 Дизлайк</button>
-      </div>
+        ? `Счёт ${m.p[me]}:${m.p[opp]}` : `Здоровье ${m.hp[me]}% : ${m.hp[opp]}%`} · официальный рекорд не меняется</p>
+      {opp === "vttk_bot" ? <button className="btn" onClick={() => onEnd(null)}>Завершить тренировку</button> :
+        <><h3 style={{ marginTop: 16 }}>Оцените соперника</h3>
+          <div className="row">
+            <button className="btn" onClick={() => onEnd("up")}>👍 Лайк</button>
+            <button className="btn gray" onClick={() => onEnd("down")}>👎 Дизлайк</button>
+          </div></>}
     </div>
   );
 

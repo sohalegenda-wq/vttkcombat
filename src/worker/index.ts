@@ -71,7 +71,7 @@ export default {
           const stmt = db.prepare(
             "INSERT INTO fighters (name,div,rank,img,record) VALUES (?,?,?,?,?)"
           );
-          await db.batch(SEED.map(s => stmt.bind(s.r[0], s.div, s.rank, s.r[2](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/download/), s.r[1](https://en.wikipedia.org/wiki/Cloudflare))));
+          await db.batch(SEED.map(s => stmt.bind(s.r[0], s.div, s.rank, s.r[2], s.r[1])));
           return json({ ok: true, added: SEED.length });
         }
 
@@ -170,10 +170,10 @@ export default {
           const list = SHOP[body.kind]; if (!list) return bad("Нет категории");
           const item = list.find(i => i[0] === body.name); if (!item) return bad("Нет товара");
           const f = await myFighter(env, me.username);
-          if (f.balance < item[1](https://en.wikipedia.org/wiki/Cloudflare)) return bad("Недостаточно средств");
+          if (f.balance < item[1]) return bad("Недостаточно средств");
           await db.batch([
-            db.prepare("UPDATE fighters SET balance=balance-? WHERE id=?").bind(item[1](https://en.wikipedia.org/wiki/Cloudflare), f.id),
-            db.prepare("INSERT INTO items (fighter_id,kind,name,price) VALUES (?,?,?,?)").bind(f.id, body.kind, item[0], item[1](https://en.wikipedia.org/wiki/Cloudflare))
+            db.prepare("UPDATE fighters SET balance=balance-? WHERE id=?").bind(item[1], f.id),
+            db.prepare("INSERT INTO items (fighter_id,kind,name,price) VALUES (?,?,?,?)").bind(f.id, body.kind, item[0], item[1])
           ]);
           return json({ ok: true });
         }
@@ -217,7 +217,7 @@ export default {
           const q = await db.prepare("SELECT * FROM quests WHERE username=? AND day=? AND key=?")
             .bind(me.username, today(), body.key).first<any>();
           if (!q?.done || q.claimed) return bad("Недоступно");
-          const reward = QUESTS.find(x => x[0] === body.key)![2](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/download/);
+          const reward = QUESTS.find(x => x[0] === body.key)![2];
           const f = await myFighter(env, me.username);
           await db.batch([
             db.prepare("UPDATE quests SET claimed=1 WHERE username=? AND day=? AND key=?").bind(me.username, today(), body.key),

@@ -531,6 +531,10 @@ function MoreTab({ st, call, setSheet }: any) {
         <div><b>{injured.length}</b><span>В лазарете</span></div>
       </div>
       <p className="mut">Управление ростером, турнирами, бойцами и состоянием лиги.</p>
+      <button className="btn sec" onClick={() => setSheet(<RoleManager st={st} call={call} />)}>Управление ролями</button>
+      {(st.role === "owner" || st.role === "chief_admin") && <button className="btn sec" onClick={() => api("/admin/audit").then(rows => setSheet(
+        <><h3>Журнал действий</h3>{rows.length ? rows.map((x:any) => <div className="li" key={x.id}><div className="g"><b>@{x.actor}: {x.action}</b><span className="mut">@{x.target} · {x.details} · {x.created_at}</span></div></div>) : <p className="mut">Записей пока нет</p>}</>
+      ))}>Журнал действий</button>}
       <button className="btn sec" onClick={() => call("/seed")}>Загрузить 45 бойцов (один раз)</button>
       <button className="btn sec" onClick={() => setSheet(
         <><h3>Бонусы</h3>
@@ -624,5 +628,32 @@ function FighterEditor({ st, call }: any) {
       <option value="0">Нет</option><option value="1">Да</option>
     </select></label>
     <button className="btn" onClick={() => call("/admin/fighter/update", {id:f.id,...v})}>Сохранить профиль</button>
+  </>;
+}
+
+
+function RoleManager({ st, call }: any) {
+  const [rows, setRows] = useState<any[]>([]);
+  const [username, setUsername] = useState("");
+  const [role, setRole] = useState(st.role === "admin" ? "moderator" : "admin");
+  const [loading, setLoading] = useState(true);
+  const refresh = () => api("/admin/roles", { action: "list" }).then(setRows).catch(() => setRows([])).finally(() => setLoading(false));
+  useEffect(() => { refresh(); }, []);
+  const roles: Record<string,string> = { owner:"Владелец", chief_admin:"Главный администратор", admin:"Администратор", moderator:"Модератор" };
+  return <>
+    <h3>Управление ролями</h3>
+    <p className="mut">Назначайте доступ по Telegram username без символа @. Владелец защищён от изменения и снятия роли.</p>
+    <label>Telegram username<input value={username} onChange={e => setUsername(e.target.value.replace(/^@/,""))} placeholder="username" /></label>
+    <label>Роль<select value={role} onChange={e => setRole(e.target.value)}>
+      {st.role === "owner" && <option value="chief_admin">Главный администратор</option>}
+      {(st.role === "owner" || st.role === "chief_admin") && <option value="admin">Администратор</option>}
+      <option value="moderator">Модератор</option>
+    </select></label>
+    <button className="btn" onClick={() => call("/admin/roles", { username, role })}>Выдать роль</button>
+    <h4>Текущие роли</h4>
+    {loading ? <p className="mut">Загрузка…</p> : rows.length ? rows.map(x => <div className="li" key={x.username}>
+      <div className="g"><b>@{x.username}</b><span className="mut">{roles[x.role] || x.role}</span></div>
+      {x.role !== "owner" && <button className="btn gray" style={{width:"auto",padding:"7px 10px",margin:0}} onClick={() => call("/admin/roles", { action:"remove", username:x.username })}>Снять</button>}
+    </div>) : <p className="mut">Роли не найдены</p>}
   </>;
 }

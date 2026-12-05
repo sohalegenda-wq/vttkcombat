@@ -125,12 +125,16 @@ export default {
 
         case "/api/admin/fighter/update": {
           need(admin);
-          const fields = ["record", "status", "champion", "popularity", "strike", "defence", "grap", "stam", "rank", "balance"]
-            .filter(k => body[k] !== undefined);
-          if (!fields.length) return bad("Нет полей");
+          const allowed = ["name", "div", "img", "record", "status", "champion", "popularity", "strike", "defence", "grap", "stam", "rank", "balance", "owner", "unranked"];
+          const fields = allowed.filter(k => body[k] !== undefined);
+          if (!body.id || !fields.length) return bad("Укажите бойца и поля для изменения");
+          if (body.div !== undefined && !["light", "middle", "heavy"].includes(body.div)) return bad("Неверный дивизион");
+          for (const k of ["strike", "defence", "grap", "stam", "champion", "unranked", "rank", "popularity", "balance"]) {
+            if (body[k] !== undefined && !Number.isFinite(Number(body[k]))) return bad("Некорректное значение: " + k);
+          }
           await db.prepare(
             `UPDATE fighters SET ${fields.map((k, i) => `${k}=?${i + 1}`).join(",")} WHERE id=?${fields.length + 1}`
-          ).bind(...fields.map(k => body[k]), body.id).run();
+          ).bind(...fields.map(k => k === "owner" ? (body[k] || null) : body[k]), body.id).run();
           return json({ ok: true });
         }
 

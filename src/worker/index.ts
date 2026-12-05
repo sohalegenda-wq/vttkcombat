@@ -140,12 +140,27 @@ export default {
 
         case "/api/bout/delete": { need(admin); await db.prepare("DELETE FROM bouts WHERE id=?").bind(body.id).run(); return json({ ok: true }); }
         case "/api/bout/clear":  { need(admin); await db.prepare("DELETE FROM bouts WHERE page=?").bind(body.page || 0).run(); return json({ ok: true }); }
+        case "/api/bout/cancel": {
+          need(admin);
+          await db.prepare("UPDATE bouts SET cancelled=1 WHERE id=?").bind(body.id).run();
+          return json({ ok:true });
+        }
+        case "/api/bout/update": {
+          need(admin);
+          const allowed=["page","tournament","a_id","b_id","importance","is_title"];
+          const fields=allowed.filter(k=>body[k]!==undefined);
+          if(!fields.length) return bad("Нет изменений");
+          if(body.a_id && body.b_id && Number(body.a_id)===Number(body.b_id)) return bad("Нельзя поставить бойца против самого себя");
+          await db.prepare(`UPDATE bouts SET ${fields.map((k,i)=>k+"=?"+(i+1)).join(",")} WHERE id=?${fields.length+1}`)
+            .bind(...fields.map(k=>body[k]),body.id).run();
+          return json({ok:true});
+        }
 
         case "/api/bout/result": {
           need(admin);
           const b = await db.prepare("SELECT * FROM bouts WHERE id=?").bind(body.id).first<any>();
           if (!b) return bad("Бой не найден");
-          if (b.winner_id) return bad("Результат этого боя уже сохранён");
+          if (b.winner_id || b.method) return bad("Результат этого боя уже сохранён");
           const isDraw = body.method === "DRAW";
           const loserId = body.winner === b.a_id ? b.b_id : b.a_id;
           const W = await db.prepare("SELECT * FROM fighters WHERE id=?").bind(body.winner).first<any>();

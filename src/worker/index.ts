@@ -379,21 +379,56 @@ export default {
           return json((await db.prepare("SELECT * FROM notifications ORDER BY id DESC LIMIT 50").all()).results);
         }
 
-        case "/api/invite": {       // приглашение на схватку или спарринг
-          const target = await db.prepare("SELECT u.username, u.tg_id FROM users u WHERE u.username=?")
-            .bind(String(body.to).toLowerCase()).first<any>();
-          if (!target) return bad("Пользователь не найден");
-          const mode = body.mode === "spar" ? "спарринг" : "схватку";
-          if (target.tg_id) await tg(env, "sendMessage", {
-            chat_id: target.tg_id,
-            text: `@${me.username} приглашает вас на ${mode}`
+        case "/api/invite": {
+          const to = String(body.to || "").replace(/^@/,"").trim().toLowerCase();
+          if (!to || to === me.username) return bad("Укажите другого пользователя");
+          if (!["grap","spar"].includes(body.mode)) return bad("Выберите режим боя");
+          const target = await db.prepare("SELECT username,tg_id,fighter_id FROM users WHERE username=?").bind(to).first<any>();
+          if (!target || !target.fighter_id || !target.tg_id) return bad("Пользователь не найден или ещё не запускал бота VTTK");
+          const mine = await db.prepare("SELECT fighter_id FROM users WHERE username=?").bind(me.username).first<any>();
+          if (!mine?.fighter_id) return bad("Сначала выберите бойца");
+          const id = crypto.randomUUID();
+          const modeName = body.mode === "spar" ? "спарринг" : "схватку";
+          await db.prepare("INSERT INTO challenges (id,from_user,to_user,mode,status) VALUES (?,?,?,?, 'pending')")
+            .bind(id,me.username,target.username,body.mode).run();
+          const sent = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
+            method:"POST", headers:{"content-type":"application/json"},
+            body:JSON.stringify({chat_id:target.tg_id,
+              text:`🥊 @${me.username} вызывает вас на ${modeName} в VTTK KOMBAT.`,
+              reply_markup:{inline_keyboard:[[
+                {text:"Принять бой",callback_data:"challenge:accept:"+id},
+                {text:"Отклонить",callback_data:"challenge:decline:"+id}
+              ]]}})
           });
-          const id = env.ROOM.idFromName("global");
-          await env.ROOM.get(id).fetch("https://do/invite", {
-            method: "POST",
-            body: JSON.stringify({ from: me.username, to: target.username, mode: body.mode })
-          });
-          return json({ ok: true });
+          const result:any=await sent.json().catch(()=>({}));
+          if (!result.ok) {
+            await db.prepare("DELETE FROM challenges WHERE id=?").bind(id).run();
+            return bad("Не удалось отправить приглашение. Пользователь должен сначала открыть бота VTTK в Telegram.");
+          }
+          return json({ok:true,message:"Приглашение отправлено в Telegram"});
+        }
+
+        case "/api/challenge/pending": {
+          const rows=await db.prepare("SELECT * FROM challenges WHERE status='accepted' AND (from_user=? OR to_user=?) ORDER BY created_at DESC")
+            .bind(me.username,me.username).all<any>();
+          const id=env.ROOM.idFromName("global");
+          const room=env.ROOM.get(id);
+          const results=[];
+          for (const ch of rows.results as any[]) {
+            const res=await room.fetch("https://do/start-match",{method:"POST",body:JSON.stringify(ch)});
+            const data=await res.json<any>();
+            if(data.started) await db.prepare("UPDATE challenges SET status='started' WHERE id=? AND status='accepted'").bind(ch.id).run();
+            results.push({id:ch.id,...data});
+          }
+          return json(results);
+        }
+
+        case "/api/fight/bot": {
+          if (!["grap","spar"].includes(body.mode)) return bad("Выберите режим");
+          const f=await myFighter(env,me.username);
+          const id=env.ROOM.idFromName("global");
+          const res=await env.ROOM.get(id).fetch("https://do/bot-start",{method:"POST",body:JSON.stringify({username:me.username,mode:body.mode})});
+          return new Response(res.body,{status:res.status,headers:{"content-type":"application/json"}});
         }
 
         case "/api/fight/done": {   // итог боя пришёл из Durable Object через клиента
@@ -457,9 +492,25 @@ async function onWebhook(req: Request, env: Env) {
   const text = upd?.message?.text || "";
   const chat = upd?.message?.chat?.id;
   if (chat && text.startsWith("/start")) {
-    await tg(env, "sendMessage", {
-      chat_id: chat,
-      text: "Добро пожаловать в VTTK KOMBAT. Откройте приложение кнопкой меню."
-    });
+    await tg(env, "sendMessage", { chat_id:chat, text:"Добро пожаловать в VTTK KOMBAT. Откройте приложение кнопкой меню." });
+  }
+  const cb=upd?.callback_query;
+  if(cb?.data?.startsWith("challenge:")) {
+    const [,action,id]=cb.data.split(":");
+    const q=await env.DB.prepare("SELECT * FROM challenges WHERE id=? AND status='pending'").bind(id).first<any>();
+    if(!q || String(cb.from?.username||"").toLowerCase()!==q.to_user) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:cb.id,text:"Приглашение уже недоступно"});
+      return;
+    }
+    const accepted=action==="accept";
+    await env.DB.prepare("UPDATE challenges SET status=? WHERE id=? AND status='pending'").bind(accepted?"accepted":"declined",id).run();
+    await tg(env,"answerCallbackQuery",{callback_query_id:cb.id,text:accepted?"Бой принят":"Приглашение отклонено"});
+    await tg(env,"sendMessage",{chat_id:chat||cb.message?.chat?.id,text:accepted
+      ?"Вы приняли вызов. Откройте VTTK KOMBAT, чтобы начать бой."
+      :"Вы отклонили приглашение."});
+    const from=await env.DB.prepare("SELECT tg_id FROM users WHERE username=?").bind(q.from_user).first<any>();
+    if(from?.tg_id) await tg(env,"sendMessage",{chat_id:from.tg_id,text:accepted
+      ?`@ ${q.to_user} принял ваш вызов. Откройте VTTK KOMBAT вместе, чтобы начать.`.replace("@ ","@")
+      :`@${q.to_user} отклонил ваш вызов.`});
   }
 }

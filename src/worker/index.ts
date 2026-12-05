@@ -14,7 +14,6 @@ const SHOP: Record<string, [string, number][]> = {
 };
 const QUESTS: [string, string, number][] = [
   ["spar", "Проведи 1 спарринг", 500],
-  ["bet", "Сделай ставку на кард", 300],
   ["hall", "Зайди в зал славы", 200],
   ["grap", "Проведи 1 схватку", 500]
 ];
@@ -133,9 +132,9 @@ export default {
         case "/api/bout/add": {
           need(admin);
           await db.prepare(
-            "INSERT INTO bouts (page,tournament,a_id,b_id,importance,is_title,odds_a,odds_b) VALUES (?,?,?,?,?,?,?,?)"
+            "INSERT INTO bouts (page,tournament,a_id,b_id,importance,is_title) VALUES (?,?,?,?,?,?)"
           ).bind(body.page || 0, body.tournament || "", body.a, body.b, body.importance || "Прелим",
-                 body.title ? 1 : 0, body.oddsA || 1.8, body.oddsB || 2.0).run();
+                 body.title ? 1 : 0).run();
           return json({ ok: true });
         }
 
@@ -163,42 +162,8 @@ export default {
               .bind(L.id, W.name, body.method, body.round, body.time)
           ];
           // расчёт ставок
-          const bets = (await db.prepare("SELECT * FROM bets WHERE bout_id=? AND settled=0").bind(body.id).all()).results as any[];
-          for (const bet of bets) {
-            const won = bet.pick_id === body.winner;
-            ops.push(db.prepare("UPDATE bets SET settled=1, won=? WHERE id=?").bind(won ? 1 : 0, bet.id));
-            if (won) ops.push(db.prepare("UPDATE fighters SET balance=balance+? WHERE id=?")
-              .bind(Math.round(bet.amount * bet.odds), bet.fighter_id));
-          }
           await db.batch(ops);
           return json({ ok: true });
-        }
-
-        case "/api/bet": {
-          const open = await db.prepare("SELECT value FROM settings WHERE key='bets_open'").first<any>();
-          if (open?.value !== "1") return bad("Ставки закрыты");
-          const u = await db.prepare("SELECT fighter_id FROM users WHERE username=?").bind(me.username).first<any>();
-          const f = await db.prepare("SELECT * FROM fighters WHERE id=?").bind(u.fighter_id).first<any>();
-          const b = await db.prepare("SELECT * FROM bouts WHERE id=?").bind(body.boutId).first<any>();
-          if (!f || !b) return bad("Недоступно");
-          if (b.a_id === f.id || b.b_id === f.id) return bad("Нельзя ставить на себя");
-          const amount = Math.floor(Number(body.amount));
-          if (!(amount > 0) || amount > f.balance) return bad("Недоступно");
-          const odds = body.pick === b.a_id ? b.odds_a : b.odds_b;
-          await db.batch([
-            db.prepare("UPDATE fighters SET balance=balance-? WHERE id=?").bind(amount, f.id),
-            db.prepare("INSERT INTO bets (username,fighter_id,bout_id,pick_id,amount,odds) VALUES (?,?,?,?,?,?)")
-              .bind(me.username, f.id, b.id, body.pick, amount, odds)
-          ]);
-          await markQuest(env, me.username, "bet");
-          return json({ ok: true });
-        }
-
-        case "/api/bets/mine": {
-          const r = await db.prepare(
-            "SELECT b.*, f.name AS pick_name FROM bets b JOIN fighters f ON f.id=b.pick_id WHERE b.username=? ORDER BY b.id DESC"
-          ).bind(me.username).all();
-          return json(r.results);
         }
 
         case "/api/shop/buy": {

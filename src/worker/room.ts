@@ -102,6 +102,7 @@ export class FightRoom {
 
     if (d.t === "move") {
       const m = this.matches.get(this.byUser.get(user) || ""); if (!m) return;
+      if (!Number.isInteger(d.i) || d.i < 0 || d.i > 3 || m.moves[user] !== undefined) return;
       m.moves[user] = d.i;
       const other = user === m.a ? m.b : m.a;
       if ((m as any).bot && other === "vttk_bot") {
@@ -122,14 +123,18 @@ export class FightRoom {
 
   resolve(m: Match) {
     const att = m.attacker, def = att === m.a ? m.b : m.a;
-    const hit = m.moves[att] !== m.moves[def];   // защита угадала направление — атака отбита
+    const attackIndex = m.moves[att], defenceIndex = m.moves[def];
+    const hit = attackIndex !== defenceIndex; // совпавший номер защиты блокирует соответствующий удар
     const log: string[] = [];
     if (hit) {
-      if (m.mode === "grap") { m.p[att] += 2; log.push("Отлично! Успешный бросок. 2 балла"); }
-      else { m.hp[def] = Math.max(0, m.hp[def] - 15); log.push("Попадание. Минус 15% здоровья"); }
+      if (m.mode === "grap") { m.p[att] += 2; log.push("Успешная атака: +2 балла"); }
+      else {
+        m.hp[def] = Math.max(0, m.hp[def] - 15);
+        log.push("Удар прошёл: защита выбрана неверно. Здоровье @" + def + " −15%.");
+      }
       m.attacker = def;                           // роли чередуются
     } else {
-      log.push("Защита сработала. Баллы не начислены");
+      log.push("Защита угадана: удар заблокирован. Урон 0%.");
       m.attacker = def;                           // защитившийся становится атакующим
     }
     m.moves = {};

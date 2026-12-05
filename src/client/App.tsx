@@ -14,6 +14,7 @@ export default function App() {
   const [err, setErr] = useState("");
   const [tab, setTab] = useState("profile");
   const [div, setDiv] = useState("light");
+  const [rosterMode, setRosterMode] = useState("weight");
   const [sheet, setSheet] = useState<React.ReactNode>(null);
   const [ws, setWs] = useState<any>(null);
   const [online, setOnline] = useState<string[]>([]);
@@ -186,25 +187,30 @@ export default function App() {
     training: <TrainingTab my={my} st={st} load={load} setSheet={setSheet} />,
     roster: (
       <>
-        <div className="sub">{Object.keys(DIV).map(k =>
-          <button key={k} className={div === k ? "on" : ""} onClick={() => setDiv(k)}>{DIV[k]}</button>)}</div>
-        <div className="card"><h3>Чемпион</h3>
-          {st.fighters.filter((f: any) => f.div === div && f.champion).map((f: any) =>
-            <div className="li" key={f.id}><img src={f.img} /><div className="g"><b>{f.name}</b>
-              <span className="mut">{f.record}</span></div><b>Ч</b></div>)}
-          {!st.fighters.some((f: any) => f.div === div && f.champion) && <p className="mut">Пусто</p>}
+        <div className="sub">
+          {Object.keys(DIV).map(k =>
+            <button key={k} className={rosterMode === "weight" && div === k ? "on" : ""} onClick={() => {setDiv(k);setRosterMode("weight");}}>{DIV[k]}</button>)}
+          <button className={rosterMode === "p4p" ? "on" : ""} onClick={() => setRosterMode("p4p")}>Рейтинг P4P</button>
         </div>
-        <div className="card"><h3>Рейтинг</h3>
-          {st.fighters.filter((f: any) => f.div === div && !f.champion && !f.unranked).map((f: any) =>
-            <div className="li" key={f.id}><img src={f.img} />
-              <div className="g"><b>{f.name} {f.inj_type ? "🚑" : ""}</b>
-                <span className="mut">{f.record}{f.owner ? " · @" + f.owner : ""}</span></div><b>{f.rank}</b></div>)}
-        </div>
-        {st.fighters.some((f: any) => f.div === div && f.unranked) &&
-          <div className="card"><h3>Вне рейтинга</h3>
-            {st.fighters.filter((f: any) => f.div === div && f.unranked).map((f: any) =>
+        {rosterMode === "p4p" ? <P4PTab st={st} call={call} setSheet={setSheet} /> : <>
+          <div className="card"><h3>Чемпион</h3>
+            {st.fighters.filter((f: any) => f.div === div && f.champion).map((f: any) =>
               <div className="li" key={f.id}><img src={f.img} /><div className="g"><b>{f.name}</b>
-                <span className="mut">{f.record}</span></div></div>)}</div>}
+                <span className="mut">{f.record}</span></div><b>Ч</b></div>)}
+            {!st.fighters.some((f: any) => f.div === div && f.champion) && <p className="mut">Пусто</p>}
+          </div>
+          <div className="card"><h3>Рейтинг</h3>
+            {st.fighters.filter((f: any) => f.div === div && !f.champion && !f.unranked).map((f: any) =>
+              <div className="li" key={f.id}><img src={f.img} />
+                <div className="g"><b>{f.name} {f.inj_type ? "🚑" : ""}</b>
+                  <span className="mut">{f.record}{f.owner ? " · @" + f.owner : ""}</span></div><b>{f.rank}</b></div>)}
+          </div>
+          {st.fighters.some((f: any) => f.div === div && f.unranked) &&
+            <div className="card"><h3>Вне рейтинга</h3>
+              {st.fighters.filter((f: any) => f.div === div && f.unranked).map((f: any) =>
+                <div className="li" key={f.id}><img src={f.img} /><div className="g"><b>{f.name}</b>
+                  <span className="mut">{f.record}</span></div></div>)}</div>}
+        </>}
       </>
     ),
 
@@ -655,5 +661,81 @@ function RoleManager({ st, call }: any) {
       <div className="g"><b>@{x.username}</b><span className="mut">{roles[x.role] || x.role}</span></div>
       {x.role !== "owner" && <button className="btn gray" style={{width:"auto",padding:"7px 10px",margin:0}} onClick={() => call("/admin/roles", { action:"remove", username:x.username })}>Снять</button>}
     </div>) : <p className="mut">Роли не найдены</p>}
+  </>;
+}
+
+
+function P4PTab({ st, call, setSheet }: any) {
+  const entries = (st.p4p || []).slice().sort((a:any,b:any)=>a.position-b.position);
+  const byPosition = new Map(entries.map((x:any)=>[x.position,x]));
+  const occupiedIds = new Set(entries.map((x:any)=>x.id));
+  const add = () => setSheet(
+    <>
+      <h3>Добавить бойца</h3>
+      <p className="mut">Выберите его место</p>
+      <select id="p4pAddPosition" defaultValue="">
+        <option value="" disabled>Место от 1 до 15</option>
+        {Array.from({length:15},(_,i)=>i+1).map(n=><option key={n} value={n} disabled={byPosition.has(n)}>{n} место{byPosition.has(n) ? " · занято" : ""}</option>)}
+      </select>
+      <button className="btn" onClick={() => {
+        const pos = Number((document.getElementById("p4pAddPosition") as HTMLSelectElement).value);
+        if (!pos) return;
+        setSheet(
+          <>
+            <h3>Выберите бойца для {pos}-го места</h3>
+            {st.fighters.filter((f:any)=>!occupiedIds.has(f.id)).map((f:any)=>
+              <div className="li" key={f.id} onClick={()=>call("/p4p/add",{position:pos,fighter_id:f.id})}>
+                <img src={f.img}/><div className="g"><b>{f.name}</b><span className="mut">{f.record} · {DIV[f.div]}</span></div>
+              </div>)}
+          </>
+        );
+      }}>Продолжить</button>
+    </>
+  );
+  const manage = () => setSheet(
+    <>
+      <h3>Изменить место бойца</h3>
+      <p className="mut">Выберите бойца из рейтинга P4P</p>
+      {entries.map((f:any)=><div className="li" key={f.id} onClick={()=>setSheet(
+        <>
+          <h3>{f.name}</h3>
+          <button className="btn" onClick={()=>setSheet(
+            <>
+              <h3>Изменить место: {f.name}</h3>
+              <select id="p4pMovePosition" defaultValue="">
+                <option value="" disabled>Выберите свободное место</option>
+                {Array.from({length:15},(_,i)=>i+1).map(n=><option key={n} value={n} disabled={byPosition.has(n)}>{n} место</option>)}
+              </select>
+              <button className="btn" onClick={()=>{
+                const pos=Number((document.getElementById("p4pMovePosition") as HTMLSelectElement).value);
+                if(pos) call("/p4p/move",{fighter_id:f.id,position:pos});
+              }}>Сохранить место</button>
+            </>
+          )}>Изменить его место</button>
+          <button className="btn red" onClick={()=>call("/p4p/remove",{fighter_id:f.id})}>Удалить бойца из рейтинга</button>
+        </>
+      )}>
+        <img src={f.img}/><div className="g"><b>#{f.position} {f.name}</b><span className="mut">{f.record}</span></div>
+      </div>)}
+    </>
+  );
+  return <>
+    <div className="card">
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}>
+        <div><h3 style={{margin:0}}>Pound-for-Pound</h3><span className="mut">Общий рейтинг лучших бойцов · 15 мест</span></div>
+        {st.admin && <button className="btn gray" style={{width:"auto",margin:0,padding:"8px 10px"}} onClick={manage}>Изменить</button>}
+      </div>
+      {Array.from({length:15},(_,i)=>i+1).map(pos=>{
+        const f:any=byPosition.get(pos);
+        return <div className="li" key={pos}>
+          <b style={{width:24,textAlign:"center"}}>{pos}</b>
+          {f ? <>
+            <img src={f.img}/>
+            <div className="g"><b>{f.name}</b><span className="mut">{f.record}{f.owner ? " · @"+f.owner : ""}</span></div>
+          </> : <div className="g"><b className="mut">Свободное место</b><span className="mut">#{pos}</span></div>}
+        </div>;
+      })}
+    </div>
+    {st.admin && <button className="btn" onClick={add}>Добавить бойца</button>}
   </>;
 }

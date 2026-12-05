@@ -153,6 +153,12 @@ export default {
           const inc = (rec: string, idx: number) => {
             const p = rec.split("-").map(Number); p[idx]++; return p.join("-");
           };
+          const restore = (fighter:any) => {
+            if (!fighter?.boost) return null;
+            try { const x=JSON.parse(fighter.boost); const col=({strike:"strike",grap:"grap",stam:"stam"} as any)[x.skill];
+              return col ? db.prepare(`UPDATE fighters SET ${col}=MAX(0,${col}-?),boost=NULL WHERE id=?`).bind(Number(x.amount)||2,fighter.id) : null;
+            } catch { return null; }
+          };
           const ops = [
             db.prepare("UPDATE bouts SET winner_id=?,method=?,round=?,time=? WHERE id=?")
               .bind(isDraw ? null : body.winner, body.method, body.round, body.time, body.id),
@@ -171,6 +177,9 @@ export default {
                 .bind(L.id, W.name, body.method, body.round, body.time)
             ])
           ];
+          const restoreW=restore(W), restoreL=restore(L);
+          if (restoreW) ops.push(restoreW); if (restoreL) ops.push(restoreL);
+          await db.prepare("DELETE FROM training_sessions WHERE fighter_id IN (?,?)").bind(W.id,L.id).run();
           // расчёт ставок
           await db.batch(ops);
           return json({ ok: true });
@@ -216,6 +225,56 @@ export default {
             db.prepare("UPDATE items SET fighter_id=? WHERE id=?").bind(buyer.id, it.id)
           ]);
           return json({ ok: true });
+        }
+
+        case "/api/training/state": {
+          const f = await myFighter(env, me.username);
+          const bout = await db.prepare("SELECT * FROM bouts WHERE page=0 AND cancelled=0 AND winner_id IS NULL AND (a_id=? OR b_id=?) LIMIT 1").bind(f.id, f.id).first<any>();
+          const session = await db.prepare("SELECT * FROM training_sessions WHERE fighter_id=?").bind(f.id).first<any>();
+          return json({ eligible: !!bout && !f.champion && !f.inj_type, bout, session: session?.bout_id === bout?.id ? session : null,
+            reason: f.champion ? "Чемпионам тренировки недоступны" : f.inj_type ? "Боец травмирован" : !bout ? "Нет боя в текущем карде" : "" });
+        }
+
+        case "/api/training/start": {
+          const f = await myFighter(env, me.username);
+          const skillMap: Record<string,string> = { strike:"Ударная техника", grap:"Борьба", stam:"Выносливость" };
+          if (!skillMap[body.skill]) return bad("Неизвестный навык");
+          if (f.champion) return bad("Чемпионам тренировки недоступны");
+          if (f.inj_type) return bad("Травмированный боец не может тренироваться");
+          const bout = await db.prepare("SELECT * FROM bouts WHERE page=0 AND cancelled=0 AND winner_id IS NULL AND (a_id=? OR b_id=?) LIMIT 1").bind(f.id,f.id).first<any>();
+          if (!bout) return bad("Нет боя в текущем карде");
+          let session = await db.prepare("SELECT * FROM training_sessions WHERE fighter_id=?").bind(f.id).first<any>();
+          if (!session || session.bout_id !== bout.id) {
+            await db.prepare("INSERT INTO training_sessions (fighter_id,bout_id,skill,attempts,failures,completed,tries) VALUES (?,?,?,0,0,0,0) ON CONFLICT(fighter_id) DO UPDATE SET bout_id=excluded.bout_id,skill=excluded.skill,attempts=0,failures=0,completed=0,tries=0")
+              .bind(f.id,bout.id,body.skill).run();
+            session = { fighter_id:f.id,bout_id:bout.id,skill:body.skill,attempts:0,failures:0,completed:0,tries:0 };
+          }
+          if (session.completed || (session.tries||0) >= 3) return bad("Лимит тренировок на этот кард исчерпан");
+          if ((session.tries||0) > 0 && session.skill !== body.skill) return bad("Навык уже выбран на этот кард");
+          await db.prepare("UPDATE training_sessions SET skill=?,tries=tries+1,attempts=0,failures=0,updated_at=datetime('now') WHERE fighter_id=?")
+            .bind(body.skill,f.id).run();
+          return json({ ok:true, skill:body.skill, tries:(session.tries||0)+1, remaining:2 });
+        }
+
+        case "/api/training/finish": {
+          const f = await myFighter(env, me.username);
+          const session = await db.prepare("SELECT * FROM training_sessions WHERE fighter_id=?").bind(f.id).first<any>();
+          const bout = await db.prepare("SELECT * FROM bouts WHERE id=? AND page=0 AND winner_id IS NULL AND cancelled=0 AND (a_id=? OR b_id=?)").bind(session?.bout_id,f.id,f.id).first<any>();
+          if (!session || !bout || session.completed) return bad("Тренировка недоступна");
+          const skill = session.skill;
+          const fails = Math.max(0,Math.min(10,Number(body.failures)||0));
+          const success = body.success === true && fails <= 3;
+          if (!success) {
+            await db.prepare("UPDATE training_sessions SET failures=?,attempts=10,updated_at=datetime('now') WHERE fighter_id=?").bind(fails,f.id).run();
+            return json({ ok:true, success:false, tries_left:Math.max(0,3-session.tries) });
+          }
+          const col = ({strike:"strike",grap:"grap",stam:"stam"} as any)[skill];
+          const boost = JSON.stringify({ skill, amount:2, bout_id:bout.id });
+          await db.batch([
+            db.prepare(`UPDATE fighters SET ${col}=MIN(100,${col}+2), boost=? WHERE id=?`).bind(boost,f.id),
+            db.prepare("UPDATE training_sessions SET completed=1,attempts=10,failures=?,updated_at=datetime('now') WHERE fighter_id=?").bind(fails,f.id)
+          ]);
+          return json({ ok:true, success:true, skill, bonus:2 });
         }
 
         case "/api/history": {

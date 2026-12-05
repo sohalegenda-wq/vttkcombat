@@ -1,0 +1,29 @@
+{
+  "name": "vttkcombat",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2025-01-10",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/ws/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vttk-db",
+      "database_id": "ВСТАВЬТЕ_СЮДА_ID_БАЗЫ",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "FightRoom" }]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["FightRoom"] }
+  ],
+  "vars": {
+    "ADMINS": "mebona,raufrauff"
+  }
+}

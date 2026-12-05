@@ -142,12 +142,6 @@ export default function App() {
             setSheet(<><h3>История боёв</h3>{h.length ? <table><tbody>{h.map((x: any) =>
               <tr key={x.id}><td>{x.opponent}</td><td className={x.win ? "ok" : "bd"}>{x.win ? "Победа" : "Поражение"}</td>
                 <td>{x.method}</td><td>{x.round}R {x.time}</td></tr>)}</tbody></table> : <p className="mut">Пусто</p>}</>))}>История боёв</button>
-          <button className="btn sec" onClick={() => api("/bets/mine").then(b =>
-            setSheet(<><h3>Мои ставки</h3>{b.length ? <table><tbody>{b.map((x: any) =>
-              <tr key={x.id}><td>{x.pick_name}</td><td>{money(x.amount)}</td><td>{x.odds}</td>
-                <td className={x.settled ? (x.won ? "ok" : "bd") : "mut"}>
-                  {x.settled ? (x.won ? "+" + money(x.amount * x.odds) : "проигрыш") : "ожидание"}</td></tr>)}</tbody></table>
-              : <p className="mut">Пусто</p>}</>))}>Мои ставки</button>
         </div>
         <button className="btn red" onClick={() => setSheet(
           <><h3>Освободить бойца? Рекорд и баланс обнулятся.</h3>
@@ -289,7 +283,6 @@ function ItemsSheet({ items, st, call }: any) {
 function CardTab({ st, call, setSheet, byId }: any) {
   const [page, setPage] = useState(0);
   const bouts = st.bouts.filter((b: any) => b.page === page);
-  const betsOpen = st.settings.find((s: any) => s.key === "bets_open")?.value === "1";
 
   const addBout = () => setSheet(
     <>
@@ -300,12 +293,10 @@ function CardTab({ st, call, setSheet, byId }: any) {
         <option>Прелим</option><option>Мейн-кард</option><option>Со-главный бой</option><option>Главный бой</option></select>
       <label>Тип</label><select id="ttl"><option value="0">Обычный бой</option><option value="1">Титульный бой</option></select>
       <label>Название турнира</label><input id="tn" placeholder="VTTK 1" />
-      <div className="row"><div><label>Коэф. 1</label><input id="ka" defaultValue="1.80" /></div>
-        <div><label>Коэф. 2</label><input id="kb" defaultValue="2.00" /></div></div>
       <button className="btn" onClick={() => {
         const v = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
         call("/bout/add", { page, a: +v("a"), b: +v("b"), importance: v("imp"), title: v("ttl") === "1",
-          tournament: v("tn"), oddsA: +v("ka"), oddsB: +v("kb") });
+          tournament: v("tn") });
       }}>Добавить</button>
     </>
   );
@@ -328,26 +319,10 @@ function CardTab({ st, call, setSheet, byId }: any) {
     </>
   );
 
-  const bet = (b: any) => setSheet(
-    <>
-      <h3>Ставка</h3>
-      <label>На кого</label><select id="p">
-        <option value={b.a_id}>{byId(b.a_id).name} ({b.odds_a})</option>
-        <option value={b.b_id}>{byId(b.b_id).name} ({b.odds_b})</option></select>
-      <label>Сумма</label><input id="am" type="number" defaultValue="1000" />
-      <button className="btn" onClick={() => call("/bet", {
-        boutId: b.id,
-        pick: +(document.getElementById("p") as HTMLSelectElement).value,
-        amount: +(document.getElementById("am") as HTMLInputElement).value
-      })}>Подтвердить</button>
-    </>
-  );
-
   return <>
     <div className="card">
       <div style={{ display: "flex", alignItems: "center" }}>
         <h3>{page === 0 ? "Кард" : "Следующие карды"}</h3>
-        <span className="pill" style={{ marginLeft: "auto" }}>Ставки: {betsOpen ? "Открыто" : "Закрыто"}</span>
       </div>
       <div className="row" style={{ marginTop: 8 }}>
         <button className="btn gray" onClick={() => setPage(Math.max(0, page - 1))}>‹ назад</button>
@@ -366,14 +341,12 @@ function CardTab({ st, call, setSheet, byId }: any) {
                   <div style={{ flex: 1, textAlign: "center" }}>
                     <img src={f.img} style={{ width: "100%", maxWidth: 90, height: 80, objectFit: "cover", objectPosition: "top", borderRadius: 10 }} />
                     <div style={{ fontWeight: 800, fontSize: 13 }}>{f.name}</div>
-                    <div className="mut">{i === 0 ? b.odds_a : b.odds_b}</div>
                     {b.winner_id && <div className={b.winner_id === f.id ? "ok" : "bd"}>{b.time}, {b.round}R, {b.method}</div>}
                   </div>
                 </React.Fragment>
               ))}
             </div>
             <div className="row">
-              {page === 0 && betsOpen && !b.winner_id && <button className="btn sec" onClick={() => bet(b)}>Сделать ставку</button>}
               {st.admin && <><button className="btn gray" onClick={() => result(b)}>Итог</button>
                 <button className="btn gray" onClick={() => call("/bout/delete", { id: b.id })}>Удалить</button></>}
             </div>
@@ -388,10 +361,6 @@ function CardTab({ st, call, setSheet, byId }: any) {
               <button className="btn" onClick={() => call("/bout/clear", { page })}>Принять</button>
               <button className="btn gray" onClick={() => setSheet(null)}>Отказать</button></div></>
           )}>Очистить кард</button>
-        </div>
-        <div className="row">
-          <button className="btn sec" onClick={() => call("/admin/settings", { key: "bets_open", value: betsOpen ? "0" : "1" })}>
-            {betsOpen ? "Закрыть" : "Открыть"} ставки</button>
         </div>
       </>}
     </div>

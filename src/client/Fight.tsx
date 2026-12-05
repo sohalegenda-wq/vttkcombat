@@ -10,7 +10,7 @@ export default function Fight({ ws, match, me, onEnd }: any) {
   useEffect(() => {
     const h = (msg: any) => {
       if (msg.t === "round") { setM(msg.match); setLog(l => [...msg.log, ...l].slice(0, 30)); setPicked(null); }
-      if (msg.t === "end") { setResult(msg); }
+      if (msg.t === "end") { setM(msg.match); setResult(msg); }
     };
     ws.handlers.push(h);
     return () => { ws.handlers = ws.handlers.filter((x: any) => x !== h); };
@@ -56,7 +56,8 @@ export default function Fight({ ws, match, me, onEnd }: any) {
 
       <div className="log">{log.map((l, i) => <div key={i} style={{ padding: "4px 0", borderBottom: "1px solid #16255C" }}>{l}</div>)}</div>
 
-      <b>{attacking ? "Вы атакуете" : "Вы защищаетесь"}</b>
+      <b>{attacking ? "Выберите удар" : "Выберите защиту"}</b>
+      <p className="mut">{attacking ? "Соперник выбирает блок. Если его защита не совпадёт с направлением удара, он теряет 15% здоровья." : "Угадайте направление удара соперника. Совпавшая защита полностью блокирует его."}</p>
       {options.map((o: string, i: number) => (
         <button key={i} className="opt" disabled={picked !== null}
           style={{ opacity: picked !== null && picked !== i ? .4 : 1 }}

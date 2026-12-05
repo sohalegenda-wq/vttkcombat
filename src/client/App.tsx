@@ -538,20 +538,8 @@ function MoreTab({ st, call, setSheet }: any) {
       )}>Добавить травму</button>
       <button className="btn sec" onClick={() => pickFighter("Назначить чемпиона", id => call("/admin/fighter/update", { id, champion: 1 }))}>Статус чемпиона</button>
       <button className="btn sec" onClick={() => setSheet(
-        <><h3>Редактировать бойца</h3>
-          <label>Боец</label><select id="eid">{st.fighters.map((f: any) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
-          <label>Рекорд</label><input id="erec" placeholder="10-2-0" />
-          <label>Статус</label><input id="est" placeholder="Контендер" />
-          <label>Популярность (подписчики)</label><input id="epop" type="number" placeholder="1500" />
-          <label>Рейтинг (#)</label><input id="erank" type="number" />
-          <button className="btn" onClick={() => {
-            const v = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
-            const b: any = { id: +v("eid") };
-            if (v("erec")) b.record = v("erec"); if (v("est")) b.status = v("est");
-            if (v("epop")) b.popularity = +v("epop"); if (v("erank")) b.rank = +v("erank");
-            call("/admin/fighter/update", b);
-          }}>Обновить</button></>
-      )}>Редактировать бойца</button>
+        <FighterEditor st={st} call={call} />
+      )}>Редактировать профиль бойца</button>
       <button className="btn sec" onClick={() => setSheet(
         <><h3>Добавить бойца в ростер</h3>
           <label>Имя</label><input id="nn" />
@@ -578,5 +566,41 @@ function MoreTab({ st, call, setSheet }: any) {
           <div className="li" key={x.id}><div className="g">{x.text}<span className="mut">{x.created_at}</span></div></div>)
           : <p className="mut">Пусто</p>}</>))}>Уведомления</button>
     </div>}
+  </>;
+}
+
+
+function FighterEditor({ st, call }: any) {
+  const [id, setId] = useState(String(st.fighters[0]?.id || ""));
+  const f = st.fighters.find((x: any) => String(x.id) === id);
+  if (!f) return <p className="mut">В ростере пока нет бойцов.</p>;
+  const [v, setV] = useState<any>({});
+  const value = (k: string) => v[k] !== undefined ? v[k] : (f[k] ?? "");
+  const field = (label: string, key: string, type = "text") => (
+    <label>{label}<input type={type} value={value(key)} onChange={e => setV((s: any) => ({...s, [key]: type === "number" ? Number(e.target.value) : e.target.value}))} /></label>
+  );
+  return <>
+    <h3>Редактировать профиль бойца</h3>
+    <label>Боец<select value={id} onChange={e => {setId(e.target.value);setV({});}}>
+      {st.fighters.map((x: any) => <option key={x.id} value={x.id}>{x.name} · {x.div}</option>)}
+    </select></label>
+    {field("Имя", "name")}
+    <label>Дивизион<select value={value("div")} onChange={e => setV((s: any) => ({...s,div:e.target.value}))}>
+      <option value="light">Лёгкий</option><option value="middle">Средний</option><option value="heavy">Тяжёлый</option>
+    </select></label>
+    {field("Фото (URL)", "img")}
+    {field("Рекорд", "record")}
+    {field("Статус", "status")}
+    {field("Рейтинг", "rank", "number")}
+    {field("Удар (0–100)", "strike", "number")}
+    {field("Защита (0–100)", "defence", "number")}
+    {field("Борьба (0–100)", "grap", "number")}
+    {field("Выносливость (0–100)", "stam", "number")}
+    {field("Популярность", "popularity", "number")}
+    {field("Баланс", "balance", "number")}
+    <label>Чемпион<select value={String(value("champion") || 0)} onChange={e => setV((s: any) => ({...s,champion:Number(e.target.value)}))}>
+      <option value="0">Нет</option><option value="1">Да</option>
+    </select></label>
+    <button className="btn" onClick={() => call("/admin/fighter/update", {id:f.id,...v})}>Сохранить профиль</button>
   </>;
 }

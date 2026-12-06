@@ -123,6 +123,7 @@ export default function App() {
               <div style={{ marginTop: 6 }}>
                 <span className="pill">{my.record}</span>
                 <span className="pill">{my.champion ? "Чемпион" : "#" + my.rank}</span>
+                {my.bmf_champion ? <span className="pill">Чемпион BMF</span> : null}
                 <span className="pill">{my.status}</span>
               </div>
             </div>
@@ -202,7 +203,7 @@ export default function App() {
           <div className="card"><h3>Рейтинг</h3>
             {st.fighters.filter((f: any) => f.div === div && !f.champion && !f.unranked).map((f: any) =>
               <div className="li" key={f.id}><img src={f.img} />
-                <div className="g"><b>{f.name} {f.inj_type ? "🚑" : ""}</b>
+                <div className="g"><b>{f.name} {f.bmf_champion ? "· Чемпион BMF" : ""} {f.inj_type ? "🚑" : ""}</b>
                   <span className="mut">{f.record}{f.owner ? " · @" + f.owner : ""}</span></div><b>{f.rank}</b></div>)}
           </div>
           {st.fighters.some((f: any) => f.div === div && f.unranked) &&
@@ -445,12 +446,14 @@ function CardTab({ st, call, setSheet, byId }: any) {
       <label>Боец 2</label><select id="b">{st.fighters.map((f: any) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
       <label>Значимость</label><select id="imp">
         <option>Прелим</option><option>Мейн-кард</option><option>Со-главный бой</option><option>Главный бой</option></select>
-      <label>Тип</label><select id="ttl"><option value="0">Обычный бой</option><option value="1">Титульный бой</option></select>
+      <label>Коэффициент бойца 1</label><input id="oddsA" type="number" min="1.01" max="5" step="0.01" defaultValue="1.50" />
+       <label>Коэффициент бойца 2</label><input id="oddsB" type="number" min="1.01" max="5" step="0.01" defaultValue="1.50" />
+       <label>Тип</label><select id="ttl"><option value="0">Обычный бой</option><option value="1">Титульный бой</option></select>
       <label>Название турнира</label><input id="tn" placeholder="VTTK 1" />
       <button className="btn" onClick={() => {
         const v = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
         call("/bout/add", { page, a: +v("a"), b: +v("b"), importance: v("imp"), title: v("ttl") === "1",
-          tournament: v("tn") });
+          odds_a: +v("oddsA"), odds_b: +v("oddsB"), tournament: v("tn") });
       }}>Добавить</button>
     </>
   );
@@ -499,6 +502,7 @@ function CardTab({ st, call, setSheet, byId }: any) {
           <div key={b.id} style={{ border: "1px solid var(--line)", borderRadius: 14, padding: 10, marginTop: 10,
             textDecoration: b.cancelled ? "line-through" : "none" }}>
             <div className="mut" style={{ fontSize: 12 }}>{b.tournament || "Турнир"} · {b.importance}{b.is_title ? " · титульный" : ""}</div>
+             <div className="mut" style={{fontSize:12,marginTop:4}}>Коэффициенты: {A.name} x{Number(b.odds_a||1.5).toFixed(2)} · {B.name} x{Number(b.odds_b||1.5).toFixed(2)}</div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
               {[A, B].map((f: any, i) => (
                 <React.Fragment key={f.id}>
@@ -529,7 +533,7 @@ function CardTab({ st, call, setSheet, byId }: any) {
                     <label>Боец 2</label><select id={"eb"+b.id} defaultValue={b.b_id}>{st.fighters.map((f:any)=><option key={f.id} value={f.id}>{f.name}</option>)}</select>
                     <label>Турнир</label><input id={"et"+b.id} defaultValue={b.tournament||""}/>
                     <label>Значимость</label><select id={"ei"+b.id} defaultValue={b.importance}>{["Прелим","Мейн-кард","Со-главный бой","Главный бой"].map(x=><option key={x}>{x}</option>)}</select>
-                    <button className="btn" onClick={()=>call("/bout/update",{id:b.id,a_id:+(document.getElementById("ea"+b.id) as HTMLSelectElement).value,b_id:+(document.getElementById("eb"+b.id) as HTMLSelectElement).value,tournament:(document.getElementById("et"+b.id) as HTMLInputElement).value,importance:(document.getElementById("ei"+b.id) as HTMLSelectElement).value})}>Сохранить</button>
+                    <button className="btn" onClick={()=>call("/bout/update",{id:b.id,a_id:+(document.getElementById("ea"+b.id) as HTMLSelectElement).value,b_id:+(document.getElementById("eb"+b.id) as HTMLSelectElement).value,tournament:(document.getElementById("et"+b.id) as HTMLInputElement).value,odds_a:+(document.getElementById("oa"+b.id) as HTMLInputElement).value,odds_b:+(document.getElementById("ob"+b.id) as HTMLInputElement).value,importance:(document.getElementById("ei"+b.id) as HTMLSelectElement).value})}>Сохранить</button>
                   </>
                 )}>Изменить бой</button>
                 {!b.cancelled && <button className="btn gray" onClick={() => call("/bout/cancel", { id: b.id })}>Отменить бой</button>}
@@ -565,6 +569,17 @@ function MoreTab({ st, call, setSheet }: any) {
   const my = st.fighters.find((f: any) => f.id === st.user?.fighter_id);
 
   return <>
+    <div className="card">
+      <h3>Очки прогнозов</h3>
+      <p className="mut">Баланс: <b>{st.predictionWallet?.points ?? 20}</b> очков. Покупка: 3 000 виртуальных денег за 1 очко.</p>
+      <div className="row">
+        <input id="predictionPointsBuy" type="number" min="1" max="1000" defaultValue="1" />
+        <button className="btn" onClick={() => call("/prediction-points/buy",{amount:Number((document.getElementById("predictionPointsBuy") as HTMLInputElement).value)})}>Купить очки</button>
+      </div>
+      <p className="mut">Правильные бесплатные прогнозы приносят очки в рейтинг. Очки не списываются за ошибку и не используются как ставки.</p>
+      <h4>Топ по очкам прогнозов</h4>
+      {(st.predictionLeaderboard||[]).map((x:any,i:number)=><div className="li" key={x.fighter_id}><b>{i+1}.</b><img src={x.img}/><div className="g"><b>{x.name}</b><span className="mut">{x.owner ? "@"+x.owner : "Свободный боец"}</span></div><b>{x.points}</b></div>)}
+    </div>
     <div className="card"><h3>Задания</h3>
       {st.quests.map((q: any) => (
         <div className="li" key={q.key}>
@@ -657,6 +672,16 @@ function MoreTab({ st, call, setSheet }: any) {
           }}>Выбрать бойца</button></>
       )}>Добавить травму</button>
       <button className="btn sec" onClick={() => pickFighter("Назначить чемпиона", id => call("/admin/fighter/update", { id, champion: 1 }))}>Статус чемпиона</button>
+      <button className="btn sec" onClick={() => setSheet(
+        <><h3>Добавить весовую категорию</h3>
+          <label>Название</label><input id="newCategoryTitle" placeholder="Например, Полусредний вес"/>
+          <label>Системный ключ (латиницей)</label><input id="newCategoryKey" placeholder="welter"/>
+          <button className="btn" onClick={() => call("/weight-category/add",{title:(document.getElementById("newCategoryTitle") as HTMLInputElement).value,key:(document.getElementById("newCategoryKey") as HTMLInputElement).value})}>Создать категорию</button>
+        </>
+      )}>Добавить весовую категорию</button>
+      <button className="btn sec" onClick={() => pickFighter("Назначить чемпиона BMF", id => call("/admin/bmf",{fighter_id:id}))}>Назначить чемпиона BMF</button>
+      {st.adminCategoryRequests?.length>0 && <div className="card"><h4>Заявки на повышение веса</h4>{st.adminCategoryRequests.map((r:any)=><div className="li" key={r.id}><div className="g"><b>{r.name}</b><span className="mut">{r.from_div} → {r.to_div}</span></div><button className="btn sec" onClick={()=>call("/admin/category-request",{id:r.id,action:"approve"})}>Принять</button><button className="btn gray" onClick={()=>call("/admin/category-request",{id:r.id,action:"reject"})}>Отказать</button></div>)}</div>}
+
       <button className="btn sec" onClick={() => setSheet(
         <FighterEditor st={st} call={call} />
       )}>Редактировать профиль бойца</button>

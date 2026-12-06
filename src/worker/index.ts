@@ -213,7 +213,8 @@ export default {
             db.prepare("UPDATE fighters SET owner=NULL, record='0-0-0', balance=10000, status='Проспект', champion=0, boost=NULL WHERE id=?").bind(target),
             db.prepare("UPDATE users SET fighter_id=NULL WHERE fighter_id=?").bind(target),
             db.prepare("DELETE FROM history WHERE fighter_id=?").bind(target),
-            db.prepare("DELETE FROM items WHERE fighter_id=?").bind(target)
+            db.prepare("DELETE FROM items WHERE fighter_id=?").bind(target),
+            db.prepare("UPDATE prediction_points SET points=20,earned=0 WHERE fighter_id=?").bind(target)
           ]);
           return json({ ok: true });
         }
@@ -273,7 +274,7 @@ export default {
 
         case "/api/bout/add": {
           need(admin);
-          const oa=Number(body.odds_a ?? 1.5), ob=Number(body.odds_b ?? 1.5);
+          const oa=Number(String(body.odds_a ?? 1.5).replace(",", ".")), ob=Number(String(body.odds_b ?? 1.5).replace(",", "."));
           if (!Number.isFinite(oa)||!Number.isFinite(ob)||oa<1.01||oa>5||ob<1.01||ob>5) return bad("Коэффициент должен быть от 1.01 до 5.00");
           if (Number(body.a)===Number(body.b)) return bad("Нельзя поставить бойца против самого себя");
           await db.prepare(
@@ -296,7 +297,7 @@ export default {
           const fields=allowed.filter(k=>body[k]!==undefined);
           if(!fields.length) return bad("Нет изменений");
           if(body.a_id && body.b_id && Number(body.a_id)===Number(body.b_id)) return bad("Нельзя поставить бойца против самого себя");
-          for (const k of ["odds_a","odds_b"]) if (body[k]!==undefined && (!Number.isFinite(Number(body[k]))||Number(body[k])<1.01||Number(body[k])>5)) return bad("Коэффициент должен быть от 1.01 до 5.00");
+          for (const k of ["odds_a","odds_b"]) if (body[k]!==undefined && (!Number.isFinite(Number(body[k]))||Number(String(body[k]).replace(",", "."))<1.01||Number(String(body[k]).replace(",", "."))>5)) return bad("Коэффициент должен быть от 1.01 до 5.00");
           if (body.purse!==undefined && (!Number.isSafeInteger(Number(body.purse))||Number(body.purse)<0||Number(body.purse)>100000000)) return bad("Некорректный гонорар");
           await db.prepare(`UPDATE bouts SET ${fields.map((k,i)=>k+"=?"+(i+1)).join(",")} WHERE id=?${fields.length+1}`)
             .bind(...fields.map(k=>body[k]),body.id).run();

@@ -64,7 +64,7 @@ export default function App() {
   const categoryRows = st.categories?.length ? st.categories : Object.entries(DIV).map(([key,title])=>({key,title}));
   const divTitle = (key:string) => categoryRows.find((x:any)=>x.key===key)?.title || DIV[key] || key;
   const viewFighter = (fighter:any) => setSheet(<AdminFighterProfile fighter={fighter} st={st} call={call} setSheet={setSheet} />);
-  const inCard = my && st.bouts.some((b: any) => b.page === 0 && !b.winner_id && (b.a_id === my.id || b.b_id === my.id));
+  const inCard = my && st.bouts.some((b: any) => b.page === 0 && !b.winner_id && !b.method && !b.cancelled && (b.a_id === my.id || b.b_id === my.id));
 
   const Stat = ({ n, v }: any) => (
     <div style={{ margin: "6px 0" }}>
@@ -555,7 +555,7 @@ function CardTab({ st, call, setSheet, byId }: any) {
             </div>}
             <div className="row">
               {st.admin && <>
-                {!b.winner_id && <button className="btn gray" onClick={() => result(b)}>Итог</button>}
+                {!b.winner_id && !b.method && <button className="btn gray" onClick={() => result(b)}>Итог</button>}
                 <button className="btn gray" onClick={() => setSheet(
                   <>
                     <h3>Изменить бой</h3>

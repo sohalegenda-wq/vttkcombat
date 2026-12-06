@@ -82,6 +82,9 @@ export default {
           const predictionWallet = user?.fighter_id ? await db.prepare("SELECT * FROM prediction_points WHERE fighter_id=?").bind(user.fighter_id).first() : null;
           const predictionLeaderboard = (await db.prepare("SELECT p.fighter_id,p.points,p.earned,f.name,f.img,f.owner FROM prediction_points p JOIN fighters f ON f.id=p.fighter_id ORDER BY p.points DESC,p.earned DESC LIMIT 50").all()).results;
           const categories = (await db.prepare("SELECT * FROM weight_categories ORDER BY created_at").all()).results;
+          const myBout = user?.fighter_id ? await db.prepare("SELECT b.*, CASE WHEN b.a_id=? THEN fb.name ELSE fa.name END AS opponent_name, CASE WHEN b.a_id=? THEN fb.img ELSE fa.img END AS opponent_img FROM bouts b JOIN fighters fa ON fa.id=b.a_id JOIN fighters fb ON fb.id=b.b_id WHERE b.page=0 AND b.cancelled=0 AND b.winner_id IS NULL AND (b.a_id=? OR b.b_id=?) ORDER BY b.id DESC LIMIT 1").bind(user.fighter_id,user.fighter_id,user.fighter_id,user.fighter_id).first() : null;
+          const campPlan = user?.fighter_id ? await db.prepare("SELECT * FROM fighter_camp_plans WHERE fighter_id=?").bind(user.fighter_id).first() : null;
+          const adminCategoryRequests = admin ? (await db.prepare("SELECT r.*,f.name,f.owner FROM category_requests r JOIN fighters f ON f.id=r.fighter_id WHERE r.status='pending' ORDER BY r.id DESC").all()).results : [];
           const predictions = (await db.prepare("SELECT * FROM fight_predictions WHERE username=?").bind(me.username).all()).results;
           const predictionRequests = (await db.prepare("SELECT * FROM prediction_requests WHERE username=? ORDER BY id DESC").bind(me.username).all()).results;
           const adminPredictionRequests = admin ? (await db.prepare(
@@ -100,7 +103,7 @@ export default {
             "JOIN fighters f ON f.id=u.fighter_id"
           ).all()).results;
           const camp = user?.fighter_id ? await db.prepare("SELECT * FROM fighter_camps WHERE fighter_id=? AND status!='closed' ORDER BY id DESC LIMIT 1").bind(user.fighter_id).first() : null;
-          return json({ me: me.username, admin, role, user, fighters, bouts, p4p, predictions, predictionRequests, adminPredictionRequests, settings, online, bonus, camp, predictionWallet, predictionLeaderboard, categories,
+          return json({ me: me.username, admin, role, user, fighters, bouts, p4p, predictions, predictionRequests, adminPredictionRequests, settings, online, bonus, camp, predictionWallet, predictionLeaderboard, categories, myBout, campPlan, adminCategoryRequests,
             quests: await questState(env, me.username) });
         }
 
@@ -310,6 +313,7 @@ export default {
           const bout = await db.prepare("SELECT * FROM bouts WHERE id=? AND page=0 AND cancelled=0 AND winner_id IS NULL AND method IS NULL").bind(boutId).first<any>();
           if (!bout) return bad("Прогноз на этот бой уже закрыт");
           if (![bout.a_id,bout.b_id].includes(pickedId)) return bad("Выберите одного из участников боя");
+          if (bout.a_id===f.id || bout.b_id===f.id) return bad("Нельзя прогнозировать собственный бой");
           try {
             await db.prepare("INSERT INTO fight_predictions (username,bout_id,bettor_fighter_id,picked_fighter_id) VALUES (?,?,?,?)")
               .bind(me.username,boutId,f.id,pickedId).run();

@@ -83,7 +83,7 @@ export default {
           const predictionWallet = user?.fighter_id ? await db.prepare("SELECT * FROM prediction_points WHERE fighter_id=?").bind(user.fighter_id).first() : null;
           const predictionLeaderboard = (await db.prepare("SELECT p.fighter_id,p.points,p.earned,f.name,f.img,f.owner FROM prediction_points p JOIN fighters f ON f.id=p.fighter_id ORDER BY p.points DESC,p.earned DESC LIMIT 50").all()).results;
           const categories = (await db.prepare("SELECT * FROM weight_categories ORDER BY rowid").all()).results;
-          const myBout = user?.fighter_id ? await db.prepare("SELECT b.*, CASE WHEN b.a_id=? THEN fb.name ELSE fa.name END AS opponent_name, CASE WHEN b.a_id=? THEN fb.img ELSE fa.img END AS opponent_img FROM bouts b JOIN fighters fa ON fa.id=b.a_id JOIN fighters fb ON fb.id=b.b_id WHERE b.page=0 AND b.cancelled=0 AND b.winner_id IS NULL AND (b.a_id=? OR b.b_id=?) ORDER BY b.id DESC LIMIT 1").bind(user.fighter_id,user.fighter_id,user.fighter_id,user.fighter_id).first() : null;
+          const myBout = user?.fighter_id ? await db.prepare("SELECT b.*, CASE WHEN b.a_id=? THEN fb.name ELSE fa.name END AS opponent_name, CASE WHEN b.a_id=? THEN fb.img ELSE fa.img END AS opponent_img FROM bouts b JOIN fighters fa ON fa.id=b.a_id JOIN fighters fb ON fb.id=b.b_id WHERE b.page=0 AND b.cancelled=0 AND b.winner_id IS NULL AND b.method IS NULL AND (b.a_id=? OR b.b_id=?) ORDER BY b.id DESC LIMIT 1").bind(user.fighter_id,user.fighter_id,user.fighter_id,user.fighter_id).first() : null;
           const campPlan = user?.fighter_id ? await db.prepare("SELECT * FROM fighter_camp_plans WHERE fighter_id=?").bind(user.fighter_id).first() : null;
           const adminCategoryRequests = admin ? (await db.prepare("SELECT r.*,f.name,f.owner FROM category_requests r JOIN fighters f ON f.id=r.fighter_id WHERE r.status='pending' ORDER BY r.id DESC").all()).results : [];
           const adminTakeRequests = admin ? (await db.prepare("SELECT * FROM fighter_take_requests WHERE status='pending' ORDER BY id DESC").all()).results : [];
@@ -488,7 +488,7 @@ export default {
         case "/api/training/state": {
           const f = await myFighter(env, me.username);
           const injury = await db.prepare("SELECT fighter_id FROM injuries WHERE fighter_id=?").bind(f.id).first<any>();
-          const bout = await db.prepare("SELECT * FROM bouts WHERE page=0 AND cancelled=0 AND winner_id IS NULL AND (a_id=? OR b_id=?) LIMIT 1").bind(f.id, f.id).first<any>();
+          const bout = await db.prepare("SELECT * FROM bouts WHERE page=0 AND cancelled=0 AND winner_id IS NULL AND method IS NULL AND (a_id=? OR b_id=?) LIMIT 1").bind(f.id, f.id).first<any>();
           const session = await db.prepare("SELECT * FROM training_sessions WHERE fighter_id=?").bind(f.id).first<any>();
           return json({ eligible: !!bout && !f.champion && !injury, bout, session: session?.bout_id === bout?.id ? session : null,
             reason: f.champion ? "Чемпионам тренировки недоступны" : injury ? "Боец травмирован" : !bout ? "Нет боя в текущем карде" : "" });
@@ -594,7 +594,7 @@ export default {
         }
         case "/api/camp/finish": {
           const f=await myFighter(env,me.username), plan=await db.prepare("SELECT * FROM fighter_camp_plans WHERE fighter_id=?").bind(f.id).first<any>();
-          const bout=await db.prepare("SELECT * FROM bouts WHERE id=? AND winner_id IS NULL AND cancelled=0").bind(plan?.bout_id).first<any>();
+          const bout=await db.prepare("SELECT * FROM bouts WHERE id=? AND winner_id IS NULL AND method IS NULL AND cancelled=0").bind(plan?.bout_id).first<any>();
           if (!plan || !bout || plan.status!=="planned") return bad("Сначала составьте план весогонки");
           const results=Array.isArray(body.results)?body.results:[];
           if (results.length!==4) return bad("Нужно пройти все четыре игровых этапа");

@@ -210,6 +210,10 @@ export default function App() {
           <button className={rosterMode === "p4p" ? "on" : ""} onClick={() => setRosterMode("p4p")}>Рейтинг P4P</button>
         </div>
         {rosterMode === "p4p" ? <P4PTab st={st} call={call} setSheet={setSheet} /> : <>
+          <div className="card"><h3>Чемпион BMF</h3>
+            {st.fighters.filter((f:any)=>f.bmf_champion).map((f:any)=><div className="li" key={f.id} onClick={()=>st.admin&&viewFighter(f)}><img src={f.img}/><div className="g"><b>{f.name}</b><span className="mut">{f.record}</span></div><b>BMF</b></div>)}
+            {!st.fighters.some((f:any)=>f.bmf_champion) && <p className="mut">Пусто</p>}
+          </div>
           <div className="card"><h3>Чемпион</h3>
             {st.fighters.filter((f: any) => f.div === div && f.champion).map((f: any) =>
               <div className="li" key={f.id} onClick={()=>st.admin&&viewFighter(f)}><img src={f.img} /><div className="g"><b>{f.name}</b>
@@ -462,12 +466,13 @@ function CardTab({ st, call, setSheet, byId }: any) {
         <option>Прелим</option><option>Мейн-кард</option><option>Со-главный бой</option><option>Главный бой</option></select>
       <label>Коэффициент бойца 1</label><input id="oddsA" type="number" min="1.01" max="5" step="0.01" defaultValue="1.50" />
        <label>Коэффициент бойца 2</label><input id="oddsB" type="number" min="1.01" max="5" step="0.01" defaultValue="1.50" />
+       <label>Гонорар боя</label><input id="boutPurse" type="number" min="0" defaultValue="20000"/>
        <label>Тип</label><select id="ttl"><option value="0">Обычный бой</option><option value="1">Титульный бой</option></select>
       <label>Название турнира</label><input id="tn" placeholder="VTTK 1" />
       <button className="btn" onClick={() => {
         const v = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
         call("/bout/add", { page, a: +v("a"), b: +v("b"), importance: v("imp"), title: v("ttl") === "1",
-          odds_a: +v("oddsA"), odds_b: +v("oddsB"), tournament: v("tn") });
+          odds_a: +v("oddsA"), odds_b: +v("oddsB"), purse: +v("boutPurse"), tournament: v("tn") });
       }}>Добавить</button>
     </>
   );
@@ -555,7 +560,7 @@ function CardTab({ st, call, setSheet, byId }: any) {
                     <label>Боец 2</label><select id={"eb"+b.id} defaultValue={b.b_id}>{st.fighters.map((f:any)=><option key={f.id} value={f.id}>{f.name}</option>)}</select>
                     <label>Турнир</label><input id={"et"+b.id} defaultValue={b.tournament||""}/>
                     <label>Значимость</label><select id={"ei"+b.id} defaultValue={b.importance}>{["Прелим","Мейн-кард","Со-главный бой","Главный бой"].map(x=><option key={x}>{x}</option>)}</select>
-                    <button className="btn" onClick={()=>call("/bout/update",{id:b.id,a_id:+(document.getElementById("ea"+b.id) as HTMLSelectElement).value,b_id:+(document.getElementById("eb"+b.id) as HTMLSelectElement).value,tournament:(document.getElementById("et"+b.id) as HTMLInputElement).value,odds_a:+(document.getElementById("oa"+b.id) as HTMLInputElement).value,odds_b:+(document.getElementById("ob"+b.id) as HTMLInputElement).value,importance:(document.getElementById("ei"+b.id) as HTMLSelectElement).value})}>Сохранить</button>
+                    <button className="btn" onClick={()=>call("/bout/update",{id:b.id,a_id:+(document.getElementById("ea"+b.id) as HTMLSelectElement).value,b_id:+(document.getElementById("eb"+b.id) as HTMLSelectElement).value,tournament:(document.getElementById("et"+b.id) as HTMLInputElement).value,odds_a:+(document.getElementById("oa"+b.id) as HTMLInputElement).value,odds_b:+(document.getElementById("ob"+b.id) as HTMLInputElement).value,purse:+(document.getElementById("bp"+b.id) as HTMLInputElement).value,importance:(document.getElementById("ei"+b.id) as HTMLSelectElement).value})}>Сохранить</button>
                   </>
                 )}>Изменить бой</button>
                 {!b.cancelled && <button className="btn gray" onClick={() => call("/bout/cancel", { id: b.id })}>Отменить бой</button>}

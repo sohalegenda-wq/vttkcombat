@@ -292,11 +292,12 @@ export default {
         }
         case "/api/bout/update": {
           need(admin);
-          const allowed=["page","tournament","a_id","b_id","importance","is_title","odds_a","odds_b"];
+          const allowed=["page","tournament","a_id","b_id","importance","is_title","odds_a","odds_b","purse"];
           const fields=allowed.filter(k=>body[k]!==undefined);
           if(!fields.length) return bad("Нет изменений");
           if(body.a_id && body.b_id && Number(body.a_id)===Number(body.b_id)) return bad("Нельзя поставить бойца против самого себя");
           for (const k of ["odds_a","odds_b"]) if (body[k]!==undefined && (!Number.isFinite(Number(body[k]))||Number(body[k])<1.01||Number(body[k])>5)) return bad("Коэффициент должен быть от 1.01 до 5.00");
+          if (body.purse!==undefined && (!Number.isSafeInteger(Number(body.purse))||Number(body.purse)<0||Number(body.purse)>100000000)) return bad("Некорректный гонорар");
           await db.prepare(`UPDATE bouts SET ${fields.map((k,i)=>k+"=?"+(i+1)).join(",")} WHERE id=?${fields.length+1}`)
             .bind(...fields.map(k=>body[k]),body.id).run();
           return json({ok:true});
@@ -523,7 +524,7 @@ export default {
         }
         case "/api/fighter/category-request": {
           const f=await myFighter(env,me.username);
-          const cats=(await db.prepare("SELECT key FROM weight_categories ORDER BY created_at").all()).results as any[];
+          const cats=(await db.prepare("SELECT key FROM weight_categories ORDER BY rowid").all()).results as any[];
           const idx=cats.findIndex(x=>x.key===f.div), next=cats[idx+1]?.key;
           if (!next) return bad("Для этой категории нет следующего веса");
           const pending=await db.prepare("SELECT id FROM category_requests WHERE fighter_id=? AND status='pending'").bind(f.id).first();

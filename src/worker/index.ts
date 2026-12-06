@@ -46,6 +46,7 @@ export default {
     try {
       await db.prepare("CREATE TABLE IF NOT EXISTS training_sessions (fighter_id INTEGER PRIMARY KEY, bout_id INTEGER NOT NULL, skill TEXT NOT NULL, attempts INTEGER DEFAULT 0, failures INTEGER DEFAULT 0, completed INTEGER DEFAULT 0, tries INTEGER DEFAULT 0, updated_at TEXT DEFAULT (datetime('now')))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS fight_predictions (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, bout_id INTEGER NOT NULL, bettor_fighter_id INTEGER NOT NULL, picked_fighter_id INTEGER NOT NULL, awarded INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')), UNIQUE(username,bout_id))").run();
+      await db.prepare("CREATE TABLE IF NOT EXISTS prediction_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, bout_id INTEGER NOT NULL, picked_fighter_id INTEGER NOT NULL, amount INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')), UNIQUE(username,bout_id))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS p4p_ranking (position INTEGER PRIMARY KEY CHECK(position BETWEEN 1 AND 15), fighter_id INTEGER NOT NULL UNIQUE, created_by TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS admin_roles (username TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('owner','chief_admin','admin','moderator')), created_by TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, details TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
@@ -71,6 +72,12 @@ export default {
           const bouts = (await db.prepare("SELECT * FROM bouts ORDER BY page, id").all()).results;
           const p4p = (await db.prepare("SELECT p.position, f.* FROM p4p_ranking p JOIN fighters f ON f.id=p.fighter_id ORDER BY p.position").all()).results;
           const predictions = (await db.prepare("SELECT * FROM fight_predictions WHERE username=?").bind(me.username).all()).results;
+          const predictionRequests = (await db.prepare("SELECT * FROM prediction_requests WHERE username=? ORDER BY id DESC").bind(me.username).all()).results;
+          const adminPredictionRequests = admin ? (await db.prepare(
+            "SELECT p.*, u.username, f.name AS fighter_name, pf.name AS picked_name FROM prediction_requests p " +
+            "JOIN fighters f ON f.id=p.fighter_id JOIN fighters pf ON pf.id=p.picked_fighter_id " +
+            "JOIN users u ON u.username=p.username ORDER BY p.id DESC LIMIT 100"
+          ).all()).results : [];
           const settings = (await db.prepare("SELECT * FROM settings").all()).results;
           if (admin) ctx.waitUntil(tg(env,"setWebhook",{
             url:"https://vttk.damal-mas123456789.workers.dev/api/tg/webhook",
@@ -82,7 +89,7 @@ export default {
             "JOIN fighters f ON f.id=u.fighter_id"
           ).all()).results;
           const camp = user?.fighter_id ? await db.prepare("SELECT * FROM fighter_camps WHERE fighter_id=? AND status!='closed' ORDER BY id DESC LIMIT 1").bind(user.fighter_id).first() : null;
-          return json({ me: me.username, admin, role, user, fighters, bouts, p4p, predictions, settings, online, bonus, camp,
+          return json({ me: me.username, admin, role, user, fighters, bouts, p4p, predictions, predictionRequests, adminPredictionRequests, settings, online, bonus, camp,
             quests: await questState(env, me.username) });
         }
 
@@ -250,6 +257,36 @@ export default {
           return json({ok:true});
         }
 
+        case "/api/prediction/request": {
+          const fighter = await myFighter(env, me.username);
+          const boutId = Number(body.bout_id);
+          const pickedId = Number(body.picked_fighter_id);
+          const amount = Math.floor(Number(body.amount));
+          if (!Number.isInteger(boutId) || !Number.isInteger(pickedId)) return bad("Выберите бойца и бой");
+          if (!Number.isSafeInteger(amount) || amount < 1) return bad("Укажите положительную сумму");
+          if (amount > Number(fighter.balance)) return bad("Недоступно");
+          const bout = await db.prepare("SELECT * FROM bouts WHERE id=? AND page=0 AND cancelled=0 AND winner_id IS NULL AND method IS NULL").bind(boutId).first<any>();
+          if (!bout) return bad("Приём заявок на этот бой закрыт");
+          if (![bout.a_id,bout.b_id].includes(pickedId)) return bad("Выберите участника этого боя");
+          if (pickedId === fighter.id || bout.a_id === fighter.id || bout.b_id === fighter.id) return bad("Нельзя отправить заявку на собственный бой");
+          try {
+            await db.prepare("INSERT INTO prediction_requests (username,fighter_id,bout_id,picked_fighter_id,amount) VALUES (?,?,?,?,?)")
+              .bind(me.username,fighter.id,boutId,pickedId,amount).run();
+          } catch { return bad("Заявка на этот бой уже отправлена"); }
+          return json({ok:true,message:"Заявка отправлена администратору. Баланс не изменён."});
+        }
+
+        case "/api/admin/prediction-request/status": {
+          need(admin);
+          const id = Number(body.id);
+          const status = String(body.status || "");
+          if (!Number.isInteger(id) || !["approved","rejected"].includes(status)) return bad("Некорректное решение");
+          const req = await db.prepare("SELECT * FROM prediction_requests WHERE id=?").bind(id).first<any>();
+          if (!req || req.status !== "pending") return bad("Заявка уже обработана или не найдена");
+          await db.prepare("UPDATE prediction_requests SET status=? WHERE id=? AND status='pending'").bind(status,id).run();
+          return json({ok:true});
+        }
+
         case "/api/prediction/add": {
           const f = await myFighter(env, me.username);
           const boutId = Number(body.bout_id);
@@ -304,12 +341,7 @@ export default {
           const restoreW=restore(W), restoreL=restore(L);
           if (restoreW) ops.push(restoreW); if (restoreL) ops.push(restoreL);
           await db.prepare("DELETE FROM training_sessions WHERE fighter_id IN (?,?)").bind(W.id,L.id).run();
-          // расчёт ставок
           await db.batch(ops);
-          if (!isDraw) {
-            await db.prepare("UPDATE fighters SET balance=balance+500 WHERE id IN (SELECT bettor_fighter_id FROM fight_predictions WHERE bout_id=? AND picked_fighter_id=? AND awarded=0)")
-              .bind(body.id,body.winner).run();
-          }
           await db.prepare("UPDATE fight_predictions SET awarded=1 WHERE bout_id=?").bind(body.id).run();
           return json({ ok: true });
         }

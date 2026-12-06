@@ -598,7 +598,12 @@ function WeightCampTab({st,my,load}:any) {
     recovery:{title:"Восстановительные процедуры",choices:["Да, пройти процедуру","Нет, пропустить"],grades:["excellent","average"]},
     rest:{title:"Отдых",choices:["6 часов (игровая оценка)","11 часов (игровая оценка)","24 часа (игровая оценка)"],grades:["excellent","average","poor"]}
   };
-  const [order,setOrder]=useState<any[]>([]);
+  const [order,setOrder]=useState<any[]>(()=>{
+    try {
+      const p=st.campPlan;
+      return p && (!st.myBout || p.bout_id===st.myBout.id) && p.status==="draft" ? JSON.parse(p.plan) : [];
+    } catch { return []; }
+  });
   const [stage,setStage]=useState(0);
   const [choice,setChoice]=useState("");
   const [results,setResults]=useState<any[]>([]);
@@ -606,11 +611,17 @@ function WeightCampTab({st,my,load}:any) {
   const [message,setMessage]=useState("");
   const [secondsLeft,setSecondsLeft]=useState(90);
   const keys=["training","nutrition","recovery","rest"];
-  const chooseSection=(key:string)=>{setOrder((v:any[])=>[...v,{section:key,choice:""}]);setChoice("");};
+  const persistDraft=async(next:any[])=>{
+    try { await api("/camp/draft",{plan:next}); load(); }
+    catch(e:any){setMessage("Не удалось сохранить шаг: "+e.message);}
+  };
+  const chooseSection=(key:string)=>{
+    const next=[...order,{section:key,choice:""}];
+    setOrder(next);setChoice("");persistDraft(next);
+  };
   const chooseOption=(value:string)=>{
-    const current=order[order.length-1];
-    setOrder((v:any[])=>v.map((x:any,i:number)=>i===v.length-1?{...x,choice:value}:x));
-    setChoice(value);
+    const next=order.map((x:any,i:number)=>i===order.length-1?{...x,choice:value}:x);
+    setOrder(next);setChoice(value);persistDraft(next);
   };
   const savePlan=async()=>{
     try { await api("/camp/plan",{plan:order}); setMessage("План готов. Все четыре раздела сохранены."); load(); }
@@ -657,7 +668,7 @@ function WeightCampTab({st,my,load}:any) {
       {savedResult?.outcome==="poor" && st.myBout && (st.myBout.a_id===my.id?st.myBout.weighin_a:st.myBout.weighin_b)!=="poor_ready" && (st.myBout.a_id===my.id?st.myBout.weighin_a:st.myBout.weighin_b)!=="admin_approved" && <><p className="bd">Ты уверен, что хочешь выйти на бой?</p><div className="row"><button className="btn" onClick={()=>api("/camp/ready",{ready:true}).then(()=>{setMessage("Ты подтвердил готовность к бою.");load();}).catch((e:any)=>setMessage(e.message))}>Да, готов</button><button className="btn gray" onClick={()=>api("/camp/ready",{ready:false}).then(()=>{setMessage("Администратор уведомлён. Бой отменён.");load();}).catch((e:any)=>setMessage(e.message))}>Нет, не готов</button></div></>}
       {savedResult?.outcome==="poor" && st.myBout && (st.myBout.a_id===my.id?st.myBout.weighin_a:st.myBout.weighin_b)==="poor_ready" && <p className="ok">Ты подтвердил готовность к бою.</p>}
       {savedResult?.outcome==="poor" && st.myBout && (st.myBout.a_id===my.id?st.myBout.weighin_a:st.myBout.weighin_b)==="admin_approved" && <p className="ok">Администратор подтвердил допуск.</p>}
-    </> : !saved ? <>
+    </> : (!saved || saved.status==="draft") ? <>
       <p className="mut">Составь порядок лагеря. Выбери раздел, затем его игровой вариант. После четырёх разделов план можно запустить.</p>
       {order.length<4 && <>
         <b>Шаг {order.length+1}. С чего начнёшь лагерь?</b>

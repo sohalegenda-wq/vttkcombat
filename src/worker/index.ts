@@ -51,7 +51,7 @@ export default {
       await db.prepare("CREATE TABLE IF NOT EXISTS fighter_take_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, fighter_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS category_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, fighter_id INTEGER NOT NULL, from_div TEXT NOT NULL, to_div TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS fighter_camp_plans (fighter_id INTEGER PRIMARY KEY, bout_id INTEGER NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planned', result TEXT, created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')))").run();
-      for (const sql of ["ALTER TABLE bouts ADD COLUMN odds_a REAL NOT NULL DEFAULT 1.50","ALTER TABLE bouts ADD COLUMN odds_b REAL NOT NULL DEFAULT 1.50","ALTER TABLE bouts ADD COLUMN weighin_status TEXT","ALTER TABLE bouts ADD COLUMN weighin_a TEXT","ALTER TABLE bouts ADD COLUMN weighin_b TEXT","ALTER TABLE bouts ADD COLUMN purse INTEGER NOT NULL DEFAULT 20000","ALTER TABLE fighters ADD COLUMN bmf_champion INTEGER NOT NULL DEFAULT 0"]) { try { await db.prepare(sql).run(); } catch {} }
+      for (const sql of ["ALTER TABLE bouts ADD COLUMN odds_a REAL NOT NULL DEFAULT 1.50","ALTER TABLE bouts ADD COLUMN odds_b REAL NOT NULL DEFAULT 1.50","ALTER TABLE bouts ADD COLUMN weighin_status TEXT","ALTER TABLE bouts ADD COLUMN weighin_a TEXT","ALTER TABLE bouts ADD COLUMN weighin_b TEXT","ALTER TABLE bouts ADD COLUMN purse INTEGER NOT NULL DEFAULT 20000","ALTER TABLE fighters ADD COLUMN bmf_champion INTEGER NOT NULL DEFAULT 0","ALTER TABLE fighter_camp_plans ADD COLUMN progress TEXT"]) { try { await db.prepare(sql).run(); } catch {} }
       await db.prepare("CREATE TABLE IF NOT EXISTS training_sessions (fighter_id INTEGER PRIMARY KEY, bout_id INTEGER NOT NULL, skill TEXT NOT NULL, attempts INTEGER DEFAULT 0, failures INTEGER DEFAULT 0, completed INTEGER DEFAULT 0, tries INTEGER DEFAULT 0, updated_at TEXT DEFAULT (datetime('now')))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS fight_predictions (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, bout_id INTEGER NOT NULL, bettor_fighter_id INTEGER NOT NULL, picked_fighter_id INTEGER NOT NULL, awarded INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')), UNIQUE(username,bout_id))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS prediction_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, bout_id INTEGER NOT NULL, picked_fighter_id INTEGER NOT NULL, amount INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')), UNIQUE(username,bout_id))").run();
@@ -601,16 +601,34 @@ export default {
           await db.prepare("INSERT INTO fighter_camp_plans(fighter_id,bout_id,plan,status,result) VALUES (?,?,?,'planned',NULL) ON CONFLICT(fighter_id) DO UPDATE SET bout_id=excluded.bout_id,plan=excluded.plan,status='planned',result=NULL,updated_at=datetime('now')").bind(f.id,bout.id,JSON.stringify(plan)).run();
           return json({ok:true});
         }
+        case "/api/camp/start-run": {
+          const f=await myFighter(env,me.username);
+          const plan=await db.prepare("SELECT * FROM fighter_camp_plans WHERE fighter_id=?").bind(f.id).first<any>();
+          const bout=await db.prepare("SELECT id FROM bouts WHERE id=? AND page=0 AND winner_id IS NULL AND method IS NULL AND cancelled=0 AND (a_id=? OR b_id=?)").bind(plan?.bout_id,f.id,f.id).first<any>();
+          if (!plan || !bout || plan.status!=="planned") return bad("Сначала сохраните план весогонки");
+          await db.prepare("UPDATE fighter_camp_plans SET status='in_progress',progress=?,updated_at=datetime('now') WHERE fighter_id=?").bind(JSON.stringify({stage:0,results:[]}),f.id).run();
+          return json({ok:true});
+        }
+        case "/api/camp/progress": {
+          const f=await myFighter(env,me.username);
+          const plan=await db.prepare("SELECT * FROM fighter_camp_plans WHERE fighter_id=?").bind(f.id).first<any>();
+          if (!plan || plan.status!=="in_progress") return bad("Активная весогонка не найдена");
+          const stage=Math.max(0,Math.min(3,Math.floor(Number(body.stage)||0)));
+          const results=Array.isArray(body.results)?body.results:[];
+          if (results.length!==stage || results.some((x:any)=>!["excellent","average","poor"].includes(x.grade) || !["training","nutrition","recovery","rest"].includes(x.section))) return bad("Некорректный прогресс весогонки");
+          await db.prepare("UPDATE fighter_camp_plans SET progress=?,updated_at=datetime('now') WHERE fighter_id=?").bind(JSON.stringify({stage,results}),f.id).run();
+          return json({ok:true});
+        }
         case "/api/camp/finish": {
           const f=await myFighter(env,me.username), plan=await db.prepare("SELECT * FROM fighter_camp_plans WHERE fighter_id=?").bind(f.id).first<any>();
           const bout=await db.prepare("SELECT * FROM bouts WHERE id=? AND winner_id IS NULL AND method IS NULL AND cancelled=0").bind(plan?.bout_id).first<any>();
-          if (!plan || !bout || plan.status!=="planned") return bad("Сначала составьте план весогонки");
+          if (!plan || !bout || !["planned","in_progress"].includes(plan.status)) return bad("Сначала составьте план весогонки");
           const results=Array.isArray(body.results)?body.results:[];
           if (results.length!==4) return bad("Нужно пройти все четыре игровых этапа");
           const counts:any={excellent:0,average:0,poor:0};
           for (const x of results) if (x.grade in counts) counts[x.grade]++;
           const outcome=counts.poor>counts.average && counts.poor>counts.excellent?"poor":counts.excellent>counts.average && counts.excellent>counts.poor?"excellent":"average";
-          await db.prepare("UPDATE fighter_camp_plans SET status='completed',result=?,updated_at=datetime('now') WHERE fighter_id=?").bind(JSON.stringify({counts,outcome}),f.id).run();
+          await db.prepare("UPDATE fighter_camp_plans SET status='completed',result=?,progress=?,updated_at=datetime('now') WHERE fighter_id=?") .bind(JSON.stringify({counts,outcome}),JSON.stringify({stage:4,results}),f.id).run();
           const side=bout.a_id===f.id?"a":"b";
           await db.prepare("UPDATE bouts SET weighin_status=?,weighin_"+side+"=? WHERE id=?").bind(outcome,outcome==="average"?"1.5kg":outcome==="poor"?"3kg":"ok",bout.id).run();
           return json({ok:true,outcome,counts});

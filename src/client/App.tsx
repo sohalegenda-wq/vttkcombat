@@ -769,8 +769,7 @@ function MoreTab({ st, call, setSheet }: any) {
       <button className="btn sec" onClick={() => setSheet(
         <><h3>Добавить весовую категорию</h3>
           <label>Название</label><input id="newCategoryTitle" placeholder="Например, Полусредний вес"/>
-          <label>Системный ключ (латиницей)</label><input id="newCategoryKey" placeholder="welter"/>
-          <button className="btn" onClick={() => call("/weight-category/add",{title:(document.getElementById("newCategoryTitle") as HTMLInputElement).value,key:(document.getElementById("newCategoryKey") as HTMLInputElement).value})}>Создать категорию</button>
+          <button className="btn" onClick={() => {const title=(document.getElementById("newCategoryTitle") as HTMLInputElement).value.trim();call("/weight-category/add",{title,key:"division-"+Date.now()});}}>Создать категорию</button>
         </>
       )}>Добавить весовую категорию</button>
       <button className="btn sec" onClick={() => pickFighter("Назначить чемпиона BMF", id => call("/admin/bmf",{fighter_id:id}))}>Назначить чемпиона BMF</button>

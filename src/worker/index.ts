@@ -87,6 +87,7 @@ export default {
           const campPlan = user?.fighter_id ? await db.prepare("SELECT * FROM fighter_camp_plans WHERE fighter_id=?").bind(user.fighter_id).first() : null;
           const adminCategoryRequests = admin ? (await db.prepare("SELECT r.*,f.name,f.owner FROM category_requests r JOIN fighters f ON f.id=r.fighter_id WHERE r.status='pending' ORDER BY r.id DESC").all()).results : [];
           const adminTakeRequests = admin ? (await db.prepare("SELECT * FROM fighter_take_requests WHERE status='pending' ORDER BY id DESC").all()).results : [];
+          const notificationCount = admin ? Number((await db.prepare("SELECT COUNT(*) AS n FROM notifications").first<any>())?.n || 0) : 0;
           const predictions = (await db.prepare("SELECT * FROM fight_predictions WHERE username=?").bind(me.username).all()).results;
           const predictionRequests = (await db.prepare("SELECT * FROM prediction_requests WHERE username=? ORDER BY id DESC").bind(me.username).all()).results;
           const adminPredictionRequests = admin ? (await db.prepare(
@@ -105,7 +106,7 @@ export default {
             "JOIN fighters f ON f.id=u.fighter_id"
           ).all()).results;
           const camp = user?.fighter_id ? await db.prepare("SELECT * FROM fighter_camps WHERE fighter_id=? AND status!='closed' ORDER BY id DESC LIMIT 1").bind(user.fighter_id).first() : null;
-          return json({ me: me.username, admin, role, user, fighters, bouts, p4p, predictions, predictionRequests, adminPredictionRequests, settings, online, bonus, camp, predictionWallet, predictionLeaderboard, categories, myBout, campPlan, adminCategoryRequests, adminTakeRequests,
+          return json({ me: me.username, admin, role, user, fighters, bouts, p4p, predictions, predictionRequests, adminPredictionRequests, settings, online, bonus, camp, predictionWallet, predictionLeaderboard, categories, myBout, campPlan, adminCategoryRequests, adminTakeRequests, notificationCount,
             quests: await questState(env, me.username) });
         }
 
@@ -278,10 +279,16 @@ export default {
           if (!Number.isFinite(oa)||!Number.isFinite(ob)||oa<1.01||oa>5||ob<1.01||ob>5) return bad("Коэффициент должен быть от 1.01 до 5.00");
           if (Number(body.a)===Number(body.b)) return bad("Нельзя поставить бойца против самого себя");
           await db.prepare(
-            "INSERT INTO bouts (page,tournament,a_id,b_id,importance,is_title,odds_a,odds_b) VALUES (?,?,?,?,?,?,?,?)"
+            "INSERT INTO bouts (page,tournament,a_id,b_id,importance,is_title,odds_a,odds_b,purse) VALUES (?,?,?,?,?,?,?,?,?)"
           ).bind(body.page || 0, body.tournament || "", body.a, body.b, body.importance || "Прелим",
-                 body.title ? 1 : 0,oa,ob).run();
-          return json({ ok: true });
+                 body.title ? 1 : 0,oa,ob,Math.max(0,Math.floor(Number(body.purse)||20000))).run();
+          const created=await db.prepare("SELECT id FROM bouts ORDER BY id DESC LIMIT 1").first<any>();
+          for (const fighterId of [Number(body.a),Number(body.b)]) {
+            const owner=await db.prepare("SELECT owner,name FROM fighters WHERE id=?").bind(fighterId).first<any>();
+            const user=owner?.owner ? await db.prepare("SELECT tg_id FROM users WHERE username=?").bind(owner.owner).first<any>() : null;
+            if (user?.tg_id) await tg(env,"sendMessage",{chat_id:user.tg_id,text:"Вам назначен бой в VTTK KOMBAT. Соперник: "+(Number(body.a)===fighterId?"боец 2":"боец 1")+". Откройте приложение и составьте игровой план весогонки."});
+          }
+          return json({ ok: true, bout_id:created?.id });
         }
 
         case "/api/bout/delete": { need(admin); await db.prepare("DELETE FROM bouts WHERE id=?").bind(body.id).run(); return json({ ok: true }); }
@@ -392,14 +399,16 @@ export default {
             ops.push(db.prepare("UPDATE fighters SET rank=? WHERE id=?").bind(L.rank,W.id));
             ops.push(db.prepare("UPDATE fighters SET rank=? WHERE id=?").bind(W.rank,L.id));
           }
+          const purse=Math.max(0,Math.floor(Number(b.purse||20000))), share=Math.floor(purse/2);
+          ops.push(db.prepare("UPDATE fighters SET balance=balance+? WHERE id=?").bind(share,W.id));
+          ops.push(db.prepare("UPDATE fighters SET balance=balance+? WHERE id=?").bind(share,L.id));
           const penaltySide=b.weighin_a==="1.5kg"?"a":b.weighin_b==="1.5kg"?"b":null;
           if (penaltySide) {
-            const penalized=penaltySide==="a"?await db.prepare("SELECT id FROM fighters WHERE id=?").bind(b.a_id).first<any>():await db.prepare("SELECT id FROM fighters WHERE id=?").bind(b.b_id).first<any>();
-            const receiver=penaltySide==="a"?b.b_id:b.a_id, fee=Math.floor(Number(b.purse||20000)*0.3);
-            if (penalized) {
-              ops.push(db.prepare("UPDATE fighters SET balance=balance-? WHERE id=?").bind(fee,penalized.id));
-              ops.push(db.prepare("UPDATE fighters SET balance=balance+? WHERE id=?").bind(fee,receiver));
-            }
+            const penalizedId=penaltySide==="a"?b.a_id:b.b_id;
+            const receiverId=penaltySide==="a"?b.b_id:b.a_id;
+            const fee=Math.floor(share*0.3);
+            ops.push(db.prepare("UPDATE fighters SET balance=balance-? WHERE id=?").bind(fee,penalizedId));
+            ops.push(db.prepare("UPDATE fighters SET balance=balance+? WHERE id=?").bind(fee,receiverId));
           }
           await db.prepare("DELETE FROM training_sessions WHERE fighter_id IN (?,?)").bind(W.id,L.id).run();
           await db.batch(ops);
@@ -564,7 +573,7 @@ export default {
           if (results.length!==4) return bad("Нужно пройти все четыре игровых этапа");
           const counts:any={excellent:0,average:0,poor:0};
           for (const x of results) if (x.grade in counts) counts[x.grade]++;
-          const outcome=counts.poor>=2?"poor":counts.excellent>=3?"excellent":"average";
+          const outcome=counts.poor>counts.average && counts.poor>counts.excellent?"poor":counts.excellent>counts.average && counts.excellent>counts.poor?"excellent":"average";
           await db.prepare("UPDATE fighter_camp_plans SET status='completed',result=?,updated_at=datetime('now') WHERE fighter_id=?").bind(JSON.stringify({counts,outcome}),f.id).run();
           const side=bout.a_id===f.id?"a":"b";
           await db.prepare("UPDATE bouts SET weighin_status=?,weighin_"+side+"=? WHERE id=?").bind(outcome,outcome==="average"?"1.5kg":outcome==="poor"?"3kg":"ok",bout.id).run();

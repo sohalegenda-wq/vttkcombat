@@ -260,11 +260,11 @@ export default {
 
         case "/api/admin/fighter/update": {
           need(admin);
-          const allowed = ["name", "div", "img", "record", "status", "champion", "popularity", "strike", "defence", "grap", "stam", "rank", "balance", "owner", "unranked"];
+          const allowed = ["name", "div", "img", "record", "status", "champion", "popularity", "strike", "defence", "grap", "stam", "rank", "balance", "owner", "unranked", "bmf_champion"];
           const fields = allowed.filter(k => body[k] !== undefined);
           if (!body.id || !fields.length) return bad("Укажите бойца и поля для изменения");
           if (body.div !== undefined) { const cat=await db.prepare("SELECT key FROM weight_categories WHERE key=?").bind(body.div).first(); if(!cat) return bad("Неверный дивизион"); }
-          for (const k of ["strike", "defence", "grap", "stam", "champion", "unranked", "rank", "popularity", "balance"]) {
+          for (const k of ["strike", "defence", "grap", "stam", "champion", "unranked", "rank", "popularity", "balance", "bmf_champion"]) {
             if (body[k] !== undefined && !Number.isFinite(Number(body[k]))) return bad("Некорректное значение: " + k);
           }
           await db.prepare(

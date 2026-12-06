@@ -304,7 +304,7 @@ export default {
           const fields=allowed.filter(k=>body[k]!==undefined);
           if(!fields.length) return bad("Нет изменений");
           if(body.a_id && body.b_id && Number(body.a_id)===Number(body.b_id)) return bad("Нельзя поставить бойца против самого себя");
-          for (const k of ["odds_a","odds_b"]) if (body[k]!==undefined && (!Number.isFinite(Number(body[k]))||Number(String(body[k]).replace(",", "."))<1.01||Number(String(body[k]).replace(",", "."))>5)) return bad("Коэффициент должен быть от 1.01 до 5.00");
+          for (const k of ["odds_a","odds_b"]) if (body[k]!==undefined && (!Number.isFinite(Number(String(body[k]).replace(",", ".")))||Number(String(body[k]).replace(",", "."))<1.01||Number(String(body[k]).replace(",", "."))>5)) return bad("Коэффициент должен быть от 1.01 до 5.00");
           if (body.purse!==undefined && (!Number.isSafeInteger(Number(body.purse))||Number(body.purse)<0||Number(body.purse)>100000000)) return bad("Некорректный гонорар");
           await db.prepare(`UPDATE bouts SET ${fields.map((k,i)=>k+"=?"+(i+1)).join(",")} WHERE id=?${fields.length+1}`)
             .bind(...fields.map(k=>body[k]),body.id).run();
@@ -362,10 +362,13 @@ export default {
           const b = await db.prepare("SELECT * FROM bouts WHERE id=?").bind(body.id).first<any>();
           if (!b) return bad("Бой не найден");
           if (b.winner_id || b.method) return bad("Результат этого боя уже сохранён");
+          if (b.cancelled) return bad("Отменённый бой нельзя завершить");
           const isDraw = body.method === "DRAW";
+          if (!isDraw && ![b.a_id,b.b_id].includes(Number(body.winner))) return bad("Победитель должен быть одним из участников боя");
           const loserId = body.winner === b.a_id ? b.b_id : b.a_id;
-          const W = await db.prepare("SELECT * FROM fighters WHERE id=?").bind(body.winner).first<any>();
-          const L = await db.prepare("SELECT * FROM fighters WHERE id=?").bind(loserId).first<any>();
+          const W = await db.prepare("SELECT * FROM fighters WHERE id=?").bind(isDraw?b.a_id:body.winner).first<any>();
+          const L = await db.prepare("SELECT * FROM fighters WHERE id=?").bind(isDraw?b.b_id:loserId).first<any>();
+          if (!W || !L) return bad("Участники боя не найдены");
           const inc = (rec: string, idx: number) => {
             const p = rec.split("-").map(Number); p[idx]++; return p.join("-");
           };
@@ -517,11 +520,9 @@ export default {
           const amount = Math.floor(Number(body.amount));
           if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1000) return bad("Можно купить от 1 до 1000 очков за раз");
           const cost = amount * 3000;
-          if (Number(f.balance) < cost) return bad("Недостаточно виртуальных денег");
-          await db.batch([
-            db.prepare("UPDATE fighters SET balance=balance-? WHERE id=? AND balance>=?").bind(cost,f.id,cost),
-            db.prepare("INSERT INTO prediction_points(fighter_id,points) VALUES (?,?) ON CONFLICT(fighter_id) DO UPDATE SET points=points+excluded.points,updated_at=datetime('now')").bind(f.id,amount)
-          ]);
+          const debit=await db.prepare("UPDATE fighters SET balance=balance-? WHERE id=? AND balance>=?").bind(cost,f.id,cost).run();
+          if (!debit.meta.changes) return bad("Недостаточно виртуальных денег");
+          await db.prepare("INSERT INTO prediction_points(fighter_id,points) VALUES (?,?) ON CONFLICT(fighter_id) DO UPDATE SET points=points+excluded.points,updated_at=datetime('now')").bind(f.id,amount).run();
           return json({ok:true,added:amount,cost});
         }
         case "/api/weight-category/add": {

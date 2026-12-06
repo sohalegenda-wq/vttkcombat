@@ -569,6 +569,31 @@ export default {
           return json({ok:true,outcome,counts});
         }
 
+
+        case "/api/camp/ready": {
+          const f=await myFighter(env,me.username);
+          const plan=await db.prepare("SELECT * FROM fighter_camp_plans WHERE fighter_id=?").bind(f.id).first<any>();
+          if (!plan || plan.status!=="completed") return bad("Сначала завершите весогонку");
+          const bout=await db.prepare("SELECT * FROM bouts WHERE id=? AND winner_id IS NULL AND cancelled=0").bind(plan.bout_id).first<any>();
+          if (!bout) return bad("Бой уже недоступен");
+          const side=bout.a_id===f.id?"a":"b";
+          if (body.ready===false) {
+            await db.prepare("UPDATE bouts SET cancelled=1,weighin_"+side+"='not_ready' WHERE id=?").bind(bout.id).run();
+            await db.prepare("INSERT INTO notifications(text) VALUES (?)").bind("Боец "+f.name+" отказался выходить на бой после плохой весогонки. Бой отменён.").run();
+            return json({ok:true,cancelled:true});
+          }
+          await db.prepare("UPDATE bouts SET weighin_"+side+"='poor_ready' WHERE id=?").bind(bout.id).run();
+          return json({ok:true,ready:true});
+        }
+        case "/api/admin/weighin/approve": {
+          need(admin);
+          const bout=await db.prepare("SELECT * FROM bouts WHERE id=?").bind(Number(body.bout_id)).first<any>();
+          if (!bout) return bad("Бой не найден");
+          const side=Number(body.fighter_id)===bout.a_id?"a":Number(body.fighter_id)===bout.b_id?"b":null;
+          if (!side) return bad("Боец не участвует в этом бою");
+          await db.prepare("UPDATE bouts SET weighin_"+side+"='admin_approved' WHERE id=?").bind(bout.id).run();
+          return json({ok:true});
+        }
         case "/api/camp/start": {
           const f = await myFighter(env, me.username);
           const active = await db.prepare("SELECT id FROM fighter_camps WHERE fighter_id=? AND status IN ('active','admitted')").bind(f.id).first();

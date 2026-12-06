@@ -133,6 +133,10 @@ export default function App() {
           <p className="mut">Репутация: {my.rep_up}👍 / {my.rep_down}👎 · Серия входов: {st.user.streak} дн.</p>
           {my.inj_type && <p className="bd">Травмирован: {my.inj_type} · {my.inj_sev} · пропуск {my.inj_miss} кард(ов)</p>}
           <p className={inCard ? "ok" : "mut"}>{inCard ? "Дерётся в следующем карде" : "Боя нет"}</p>
+          <button className="btn sec" onClick={() => setSheet(
+            st.myBout ? <><h3>Мой бой</h3><div className="li"><img src={st.myBout.opponent_img}/><div className="g"><b>{st.myBout.opponent_name}</b><span className="mut">{DIV[byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.div]} · {byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.record}</span></div></div><p className="mut">{st.myBout.tournament} · {st.myBout.importance}</p></> : <><h3>Мой бой</h3><p className="mut">Ты не получал бой.</p></>
+          )}>Мой бой</button>
+          {my.div !== "heavy" && <button className="btn sec" onClick={() => call("/fighter/category-request")}>Подняться в весе</button>}
           <div style={{ marginTop: 8 }}>
             <div className="mut">Популярность: {my.popularity} подписчиков</div>
             <div className="bar"><i style={{ width: Math.min(100, my.popularity / 100) + "%" }} /></div>
@@ -553,6 +557,71 @@ function CardTab({ st, call, setSheet, byId }: any) {
   </>;
 }
 
+
+function WeightCampTab({st,my,load}:any) {
+  const sections:any = {
+    training:{title:"Тренировка",choices:["Кардио: игровая симуляция","Техническая тренировка","Лёгкая активность"],grades:["excellent","average","poor"]},
+    nutrition:{title:"Питание",choices:["Сбалансированный рацион","Энергетический рацион","Рацион восстановления"],grades:["excellent","average","average"]},
+    recovery:{title:"Восстановительные процедуры",choices:["Да, пройти процедуру","Нет, пропустить"],grades:["excellent","average"]},
+    rest:{title:"Отдых",choices:["6 часов (игровая оценка)","8 часов (игровая оценка)","10 часов (игровая оценка)"],grades:["average","excellent","excellent"]}
+  };
+  const [order,setOrder]=useState<any[]>([]);
+  const [stage,setStage]=useState(0);
+  const [choice,setChoice]=useState("");
+  const [results,setResults]=useState<any[]>([]);
+  const [running,setRunning]=useState(false);
+  const [message,setMessage]=useState("");
+  const keys=["training","nutrition","recovery","rest"];
+  const chooseSection=(key:string)=>{setOrder((v:any[])=>[...v,{section:key,choice:""}]);setChoice("");};
+  const chooseOption=(value:string)=>{
+    const current=order[order.length-1];
+    setOrder((v:any[])=>v.map((x:any,i:number)=>i===v.length-1?{...x,choice:value}:x));
+    setChoice(value);
+  };
+  const savePlan=async()=>{
+    try { await api("/camp/plan",{plan:order}); setMessage("План готов. Все четыре раздела сохранены."); load(); }
+    catch(e:any){setMessage(e.message);}
+  };
+  const begin=()=>{setRunning(true);setStage(0);setResults([]);setMessage("Игровой лагерь начат.");};
+  const completeStep=async()=>{
+    const item=order[stage], cfg=sections[item.section];
+    const grade=cfg.grades[Math.floor(Math.random()*cfg.grades.length)];
+    const next=[...results,{section:item.section,grade}];
+    setResults(next);
+    setMessage(cfg.title+": "+(grade==="excellent"?"Отлично":grade==="average"?"Средне":"Плохо"));
+    if(stage===3){
+      try { const r=await api("/camp/finish",{results:next}); setMessage("Весогонка завершена: "+(r.outcome==="excellent"?"отличная":r.outcome==="average"?"средняя":"плохая")); setRunning(false); load(); }
+      catch(e:any){setMessage(e.message);setRunning(false);}
+    } else setStage(stage+1);
+  };
+  const saved=st.campPlan;
+  if(!my) return <div className="card"><h3>Весогонка</h3><p className="mut">Сначала выбери бойца.</p></div>;
+  if(!st.myBout) return <div className="card"><h3>Весогонка</h3><p className="mut">Раздел откроется после назначения боя.</p></div>;
+  return <div className="card">
+    <h3>Весогонка</h3>
+    <p className="mut">Игровая симуляция подготовки. Выборы не являются рекомендациями по реальному снижению веса.</p>
+    {!saved || saved.status!=="planned" ? <>
+      <p className="mut">Составь порядок лагеря. Выбери раздел, затем его игровой вариант. После четырёх разделов план можно запустить.</p>
+      {order.length<4 && <>
+        <b>Шаг {order.length+1}. С чего начнёшь лагерь?</b>
+        <div className="row">{keys.filter(k=>!order.some((x:any)=>x.section===k)).map(k=><button className="btn sec" key={k} onClick={()=>chooseSection(k)}>{sections[k].title}</button>)}</div>
+        {order.length>0 && <div className="mut">Порядок: {order.map((x:any)=>sections[x.section].title).join(" → ")}</div>}
+        {order.length>0 && order[order.length-1].choice==="" && <><h4>{sections[order[order.length-1].section].title}: выбери вариант</h4>{sections[order[order.length-1].section].choices.map((x:string)=><button className="btn sec" key={x} onClick={()=>chooseOption(x)}>{x}</button>)}</>}
+      </>}
+      {order.length===4 && order.every((x:any)=>x.choice) && <><h4>Твой план</h4>{order.map((x:any,i:number)=><p className="mut" key={i}>{i+1}. {sections[x.section].title}: {x.choice}</p>)}<button className="btn" onClick={savePlan}>Сохранить план</button></>}
+    </> : <>
+      <h4>План готов</h4>
+      {JSON.parse(saved.plan).map((x:any,i:number)=><p className="mut" key={i}>{i+1}. {sections[x.section]?.title}: {x.choice}</p>)}
+      {!running ? <button className="btn" onClick={begin}>Начать лагерь</button> : <>
+        <p className="mut">Этап {stage+1}/4 · {sections[order[stage]?.section]?.title || sections[JSON.parse(saved.plan)[stage].section].title}</p>
+        <button className="btn" onClick={completeStep}>Завершить игровой этап</button>
+      </>}
+    </>}
+    {message && <p className="mut">{message}</p>}
+    {saved?.status==="completed" && <p className="ok">Итог лагеря сохранён.</p>}
+  </div>;
+}
+
 function MoreTab({ st, call, setSheet }: any) {
   const pickFighter = (title: string, onPick: (id: number) => void) => setSheet(
     <><h3>{title}</h3>
@@ -602,18 +671,7 @@ function MoreTab({ st, call, setSheet }: any) {
       )}>Топ мажоры</button>
     </div>
 
-    <div className="card">
-      <h3>Весовой лагерь</h3>
-      <p className="mut">Игровая подготовка к турниру и проверка допуска в дивизион. Вес не нужно менять: допуск определяется выбранной категорией бойца.</p>
-      {st.camp ? <>
-        <div className="li"><div className="g"><b>{st.camp.status === "admitted" ? "Допуск подтверждён" : "Лагерь открыт"}</b><span className="mut">Этап {st.camp.stage}/3 · {DIV[my?.div] || "Нет бойца"}</span></div></div>
-        {st.camp.status === "admitted" ? <p className="ok">Боец допущен к турниру в своей весовой категории.</p> :
-          <><p className="mut">{["Техническая подготовка","Восстановление","Проверка регламента"][st.camp.stage] || "Этапы завершены"}</p>
-          <button className="btn" disabled={!my} onClick={() => call("/camp/advance")}>Завершить этап</button></>}
-        <button className="btn sec" disabled={!my || st.camp.stage < 3 || st.camp.status === "admitted"} onClick={() => call("/camp/weighin")}>Пройти взвешивание</button>
-      </> : <><p className="mut">Три игровых этапа, затем проверка категории и получение допуска.</p>
-        <button className="btn" disabled={!my} onClick={() => call("/camp/start")}>Начать лагерь</button></>}
-    </div>
+    <WeightCampTab st={st} my={my} load={load} />
 
     <button className="btn sec" onClick={() => setSheet(
       <><h3>Лазарет</h3><p className="mut">Тут все травмированные. Если ты здесь, можешь заплатить за травму.</p>

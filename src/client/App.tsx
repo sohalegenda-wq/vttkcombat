@@ -63,6 +63,7 @@ export default function App() {
   const byId = (id: number) => st.fighters.find((f: any) => f.id === id);
   const categoryRows = st.categories?.length ? st.categories : Object.entries(DIV).map(([key,title])=>({key,title}));
   const divTitle = (key:string) => categoryRows.find((x:any)=>x.key===key)?.title || DIV[key] || key;
+  const viewFighter = (fighter:any) => setSheet(<AdminFighterProfile fighter={fighter} st={st} call={call} setSheet={setSheet} />);
   const inCard = my && st.bouts.some((b: any) => b.page === 0 && !b.winner_id && (b.a_id === my.id || b.b_id === my.id));
 
   const Stat = ({ n, v }: any) => (
@@ -211,14 +212,14 @@ export default function App() {
         {rosterMode === "p4p" ? <P4PTab st={st} call={call} setSheet={setSheet} /> : <>
           <div className="card"><h3>Чемпион</h3>
             {st.fighters.filter((f: any) => f.div === div && f.champion).map((f: any) =>
-              <div className="li" key={f.id}><img src={f.img} /><div className="g"><b>{f.name}</b>
+              <div className="li" key={f.id} onClick={()=>st.admin&&viewFighter(f)}><img src={f.img} /><div className="g"><b>{f.name}</b>
                 <span className="mut">{f.record}</span></div><b>Ч</b></div>)}
             {!st.fighters.some((f: any) => f.div === div && f.champion) && <p className="mut">Пусто</p>}
           </div>
           <div className="card"><h3>Рейтинг</h3>
             {Array.from({length:15},(_,i)=>i+1).map((position:number)=>{
               const f=st.fighters.find((x:any)=>x.div===div && !x.champion && !x.unranked && Number(x.rank)===position);
-              return f ? <div className="li" key={f.id}><img src={f.img} />
+              return f ? <div className="li" key={f.id} onClick={()=>st.admin&&viewFighter(f)}><img src={f.img} />
                 <div className="g"><b>{f.name} {f.bmf_champion ? "· Чемпион BMF" : ""} {f.inj_type ? "🚑" : ""}</b>
                   <span className="mut">{f.record}{f.owner ? " · @" + f.owner : ""}</span></div><b>{position}</b></div>
                 : <div className="li" key={"empty"+position}><b>{position}</b><div className="g"><span className="mut">Свободное место</span></div>{st.admin && <button className="btn gray" onClick={()=>setSheet(<><h3>Кого поставить на место #{position}?</h3>{st.fighters.filter((x:any)=>x.div===div&&x.unranked).map((x:any)=><div className="li" key={x.id}><img src={x.img}/><div className="g"><b>{x.name}</b><span className="mut">Вне рейтинга</span></div><button className="btn sec" onClick={()=>call("/admin/roster/assign",{fighter_id:x.id,div,rank:position})}>Поставить</button></div>)}</>)}>+</button>}</div>;
@@ -227,7 +228,7 @@ export default function App() {
           {st.fighters.some((f: any) => f.div === div && f.unranked) &&
             <div className="card"><h3>Вне рейтинга</h3>
               {st.fighters.filter((f: any) => f.div === div && f.unranked).map((f: any) =>
-                <div className="li" key={f.id}><img src={f.img} /><div className="g"><b>{f.name}</b>
+                <div className="li" key={f.id} onClick={()=>st.admin&&viewFighter(f)}><img src={f.img} /><div className="g"><b>{f.name}</b>
                   <span className="mut">{f.record}</span></div></div>)}</div>}
         </>}
       </>
@@ -785,8 +786,8 @@ function MoreTab({ st, call, setSheet }: any) {
 }
 
 
-function FighterEditor({ st, call }: any) {
-  const [id, setId] = useState(String(st.fighters[0]?.id || ""));
+function FighterEditor({ st, call, initialId }: any) {
+  const [id, setId] = useState(String(initialId || st.fighters[0]?.id || ""));
   const f = st.fighters.find((x: any) => String(x.id) === id);
   const [v, setV] = useState<any>({});
   if (!f) return <p className="mut">В ростере пока нет бойцов.</p>;
@@ -820,6 +821,32 @@ function FighterEditor({ st, call }: any) {
   </>;
 }
 
+
+
+function AdminFighterProfile({fighter,st,call,setSheet}:any) {
+  const [history,setHistory]=useState<any[]>([]);
+  useEffect(()=>{api("/history",{id:fighter.id}).then(setHistory).catch(()=>setHistory([]));},[fighter.id]);
+  const result=(x:any)=>x.win===1?"Победа":x.win===0?"Поражение":"Ничья";
+  return <>
+    <h3>{fighter.name}</h3>
+    <div className="li"><img src={fighter.img}/><div className="g"><b>{fighter.record}</b><span className="mut">{fighter.div} · #{fighter.rank} · {fighter.status}</span><span className="mut">Удар {fighter.strike} · Защита {fighter.defence} · Борьба {fighter.grap} · Выносливость {fighter.stam}</span></div></div>
+    {fighter.bmf_champion ? <p className="ok">Чемпион BMF</p> : null}
+    {st.admin && <button className="btn" onClick={()=>setSheet(<FighterEditor st={st} call={call} initialId={fighter.id}/>) }>Изменить профиль</button>}
+    <h4>История боёв</h4>
+    {history.length ? history.map((x:any)=><div className="li" key={x.id}><div className="g"><b>{x.opponent}</b><span className="mut">{result(x)} · {x.method} · {x.round}R {x.time}</span></div>
+      {st.admin && <div className="row"><button className="btn sec" onClick={()=>setSheet(
+        <><h3>Изменить запись</h3>
+          <label>Соперник</label><input id={"op"+x.id} defaultValue={x.opponent}/>
+          <label>Итог</label><select id={"res"+x.id} defaultValue={result(x)}><option>Победа</option><option>Поражение</option><option>Ничья</option></select>
+          <label>Способ</label><select id={"met"+x.id} defaultValue={x.method}>{["TKO","KO","SUB","DEC","SQ","DRAW"].map(v=><option key={v}>{v}</option>)}</select>
+          <label>Раунд</label><input id={"rnd"+x.id} defaultValue={x.round}/>
+          <label>Время</label><input id={"tim"+x.id} defaultValue={x.time}/>
+          <button className="btn" onClick={()=>call("/admin/history/update",{id:x.id,opponent:(document.getElementById("op"+x.id) as HTMLInputElement).value,result:(document.getElementById("res"+x.id) as HTMLSelectElement).value,method:(document.getElementById("met"+x.id) as HTMLSelectElement).value,round:(document.getElementById("rnd"+x.id) as HTMLInputElement).value,time:(document.getElementById("tim"+x.id) as HTMLInputElement).value})}>Сохранить</button>
+        </>
+      )}>Изменить</button><button className="btn gray" onClick={()=>call("/admin/history/delete",{id:x.id})}>Удалить</button></div>}
+    </div>) : <p className="mut">История пуста</p>}
+  </>;
+}
 
 function RoleManager({ st, call }: any) {
   const [rows, setRows] = useState<any[]>([]);

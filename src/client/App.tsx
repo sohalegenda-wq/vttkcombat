@@ -421,6 +421,22 @@ function CardTab({ st, call, setSheet, byId }: any) {
   const bouts = st.bouts.filter((b: any) => b.page === page);
   const my = st.fighters.find((f: any) => f.id === st.user?.fighter_id);
   const myPredictions = st.predictions || [];
+  const myRequests = st.predictionRequests || [];
+  const adminRequests = st.adminPredictionRequests || [];
+  const requestForBout = (bout: any) => myRequests.find((r: any) => r.bout_id === bout.id);
+  const requestPrediction = (bout: any, fighter: any) => setSheet(
+    <>
+      <h3>Заявка на прогноз</h3>
+      <p className="mut">Выбранный боец: <b>{fighter.name}</b></p>
+      <p className="mut">Текущий баланс: {money(my.balance)}. Укажи сумму, которую хочешь заявить. Заявка только фиксирует сумму для администратора: баланс автоматически не списывается и выплата не начисляется.</p>
+      <label>Сумма виртуальных единиц</label>
+      <input id={"predictionAmount"+bout.id} type="number" min="1" max={my.balance} inputMode="numeric" placeholder="Например, 1000" />
+      <button className="btn" onClick={() => call("/prediction/request", {
+        bout_id: bout.id, picked_fighter_id: fighter.id,
+        amount: Number((document.getElementById("predictionAmount"+bout.id) as HTMLInputElement).value)
+      })}>Отправить заявку</button>
+    </>
+  );
 
   const addBout = () => setSheet(
     <>
@@ -466,6 +482,17 @@ function CardTab({ st, call, setSheet, byId }: any) {
         <button className="btn gray" onClick={() => setPage(Math.max(0, page - 1))}>‹ назад</button>
         <button className="btn gray" onClick={() => setPage(page + 1)}>вперёд ›</button>
       </div>
+      {st.admin && adminRequests.length > 0 && <div className="card" style={{marginTop:12}}>
+        <h3>Заявки на прогнозы</h3>
+        {adminRequests.map((r:any)=><div className="li" key={r.id}>
+          <div className="g"><b>@{r.username} · {r.fighter_name}</b>
+            <span className="mut">{r.picked_name} · {money(r.amount)} · бой #{r.bout_id} · {r.status==="pending"?"ожидает":r.status==="approved"?"принята":"отклонена"}</span></div>
+          {r.status==="pending" && <div className="row">
+            <button className="btn sec" onClick={()=>call("/admin/prediction-request/status",{id:r.id,status:"approved"})}>Принять</button>
+            <button className="btn gray" onClick={()=>call("/admin/prediction-request/status",{id:r.id,status:"rejected"})}>Отклонить</button>
+          </div>}
+        </div>)}
+      </div>}
       {bouts.length ? bouts.map((b: any) => {
         const A = byId(b.a_id), B = byId(b.b_id);
         return (
@@ -484,12 +511,13 @@ function CardTab({ st, call, setSheet, byId }: any) {
                 </React.Fragment>
               ))}
             </div>
-            {!b.winner_id && !b.method && !b.cancelled && my && !myPredictions.some((p: any) => p.bout_id === b.id) && <div style={{marginTop:10,padding:10,borderRadius:12,background:"#edf3ff"}}>
-              <b style={{fontSize:13}}>Бесплатный прогноз</b>
-              <p className="mut">Выбери победителя. За точный прогноз начисляется 500 игровых единиц. Баланс не списывается.</p>
-              <div className="row">{[A,B].map((f:any)=><button key={f.id} className="btn sec" onClick={()=>call("/prediction/add",{bout_id:b.id,picked_fighter_id:f.id})}>Победа {f.name}</button>)}</div>
+            {!b.winner_id && !b.method && !b.cancelled && my && !requestForBout(b) && <div style={{marginTop:10,padding:10,borderRadius:12,background:"#edf3ff"}}>
+              <b style={{fontSize:13}}>Заявка на прогноз</b>
+              <p className="mut">Выбери бойца и укажи сумму виртуальных единиц. Заявка не списывает баланс и не создаёт выплат.</p>
+              <div className="row">{[A,B].filter((f:any)=>f.id!==my.id).map((f:any)=><button key={f.id} className="btn sec" onClick={()=>requestPrediction(b,f)}>Выбрать {f.name}</button>)}</div>
+              {A.id===my.id || B.id===my.id ? <p className="mut">На собственный бой заявку отправить нельзя.</p> : null}
             </div>}
-            {myPredictions.some((p:any)=>p.bout_id===b.id) && <p className="mut" style={{marginTop:8}}>Ваш прогноз: {byId(myPredictions.find((p:any)=>p.bout_id===b.id).picked_fighter_id)?.name} · {b.method === "DRAW" ? "ничья" : b.winner_id ? (myPredictions.find((p:any)=>p.bout_id===b.id).picked_fighter_id===b.winner_id ? "верно · +500" : "не угадан") : "ожидает результата"}</p>}
+            {requestForBout(b) && <p className="mut" style={{marginTop:8}}>Ваша заявка: {byId(requestForBout(b).picked_fighter_id)?.name} · {money(requestForBout(b).amount)} · статус: {requestForBout(b).status === "approved" ? "принята администратором" : requestForBout(b).status === "rejected" ? "отклонена" : "ожидает решения"}</p>}
             <div className="row">
               {st.admin && <>
                 {!b.winner_id && <button className="btn gray" onClick={() => result(b)}>Итог</button>}

@@ -553,6 +553,9 @@ export default {
           if (!req || !["approve","reject"].includes(body.action)) return bad("Заявка не найдена");
           if (body.action==="approve") await db.prepare("UPDATE fighters SET div=?,unranked=1,rank=999 WHERE id=?").bind(req.to_div,req.fighter_id).run();
           await db.prepare("UPDATE category_requests SET status=? WHERE id=?").bind(body.action==="approve"?"approved":"rejected",req.id).run();
+          const owner=await db.prepare("SELECT owner,name FROM fighters WHERE id=?").bind(req.fighter_id).first<any>();
+          const user=owner?.owner ? await db.prepare("SELECT tg_id FROM users WHERE username=?").bind(owner.owner).first<any>() : null;
+          if(user?.tg_id) await tg(env,"sendMessage",{chat_id:user.tg_id,text:body.action==="approve"?"Заявка на повышение весовой категории одобрена. Ты перемещён в раздел «Вне рейтинга».":"Заявка на повышение весовой категории отклонена."});
           return json({ok:true});
         }
         case "/api/admin/bmf": {
@@ -725,6 +728,11 @@ export default {
         case "/api/notifications": {
           need(admin);
           return json((await db.prepare("SELECT * FROM notifications ORDER BY id DESC LIMIT 50").all()).results);
+        }
+        case "/api/notifications/read": {
+          need(admin);
+          await db.prepare("DELETE FROM notifications").run();
+          return json({ok:true});
         }
 
         case "/api/invite": {

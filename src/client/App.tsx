@@ -559,6 +559,9 @@ function CardTab({ st, call, setSheet, byId }: any) {
                     <label>Боец 1</label><select id={"ea"+b.id} defaultValue={b.a_id}>{st.fighters.map((f:any)=><option key={f.id} value={f.id}>{f.name}</option>)}</select>
                     <label>Боец 2</label><select id={"eb"+b.id} defaultValue={b.b_id}>{st.fighters.map((f:any)=><option key={f.id} value={f.id}>{f.name}</option>)}</select>
                     <label>Турнир</label><input id={"et"+b.id} defaultValue={b.tournament||""}/>
+                    <label>Коэффициент бойца 1</label><input id={"oa"+b.id} type="text" inputMode="decimal" defaultValue={b.odds_a||1.5}/>
+                    <label>Коэффициент бойца 2</label><input id={"ob"+b.id} type="text" inputMode="decimal" defaultValue={b.odds_b||1.5}/>
+                    <label>Гонорар боя</label><input id={"bp"+b.id} type="number" min="0" defaultValue={b.purse||20000}/>
                     <label>Значимость</label><select id={"ei"+b.id} defaultValue={b.importance}>{["Прелим","Мейн-кард","Со-главный бой","Главный бой"].map(x=><option key={x}>{x}</option>)}</select>
                     <button className="btn" onClick={()=>call("/bout/update",{id:b.id,a_id:+(document.getElementById("ea"+b.id) as HTMLSelectElement).value,b_id:+(document.getElementById("eb"+b.id) as HTMLSelectElement).value,tournament:(document.getElementById("et"+b.id) as HTMLInputElement).value,odds_a:(document.getElementById("oa"+b.id) as HTMLInputElement).value,odds_b:(document.getElementById("ob"+b.id) as HTMLInputElement).value,purse:+(document.getElementById("bp"+b.id) as HTMLInputElement).value,importance:(document.getElementById("ei"+b.id) as HTMLSelectElement).value})}>Сохранить</button>
                   </>
@@ -782,9 +785,14 @@ function MoreTab({ st, call, setSheet }: any) {
           <label>Дивизион</label><select id="nd">{(st.categories||[{key:"light",title:"Лёгкий вес"},{key:"middle",title:"Средний вес"},{key:"heavy",title:"Тяжёлый вес"}]).map((x:any)=><option key={x.key} value={x.key}>{x.title}</option>)}</select>
           <label>Ссылка на фото</label><input id="ni" placeholder="https://..." />
           <label>Рекорд</label><input id="nr" defaultValue="0-0-0" />
+          <label>Удар</label><input id="nstrike" type="number" defaultValue="60"/>
+          <label>Защита</label><input id="ndefence" type="number" defaultValue="60"/>
+          <label>Борьба</label><input id="ngrap" type="number" defaultValue="60"/>
+          <label>Выносливость</label><input id="nstam" type="number" defaultValue="60"/>
+          <label>Статус</label><input id="nstatus" defaultValue="Проспект"/>
           <button className="btn" onClick={() => {
             const v = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
-            call("/admin/fighter/add", { name: v("nn"), div: v("nd"), img: v("ni"), record: v("nr") });
+            call("/admin/fighter/add", { name: v("nn"), div: v("nd"), img: v("ni"), record: v("nr"),strike:+v("nstrike"),defence:+v("ndefence"),grap:+v("ngrap"),stam:+v("nstam"),status:v("nstatus") });
           }}>Добавить</button></>
       )}>Добавить бойца</button>
       <button className="btn sec" onClick={() => setSheet(
@@ -837,6 +845,7 @@ function FighterEditor({ st, call, initialId }: any) {
     <label>Чемпион<select value={String(value("champion") || 0)} onChange={e => setV((s: any) => ({...s,champion:Number(e.target.value)}))}>
       <option value="0">Нет</option><option value="1">Да</option>
     </select></label>
+    <label>Чемпион BMF<select value={String(value("bmf_champion") || 0)} onChange={e => setV((s:any)=>({...s,bmf_champion:Number(e.target.value)}))}><option value="0">Нет</option><option value="1">Да</option></select></label>
     <button className="btn" onClick={() => call("/admin/fighter/update", {id:f.id,...v})}>Сохранить профиль</button>
   </>;
 }

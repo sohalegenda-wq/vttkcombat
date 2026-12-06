@@ -61,6 +61,8 @@ export default function App() {
 
   const my = st.fighters.find((f: any) => f.id === st.user?.fighter_id);
   const byId = (id: number) => st.fighters.find((f: any) => f.id === id);
+  const categoryRows = st.categories?.length ? st.categories : Object.entries(DIV).map(([key,title])=>({key,title}));
+  const divTitle = (key:string) => categoryRows.find((x:any)=>x.key===key)?.title || DIV[key] || key;
   const inCard = my && st.bouts.some((b: any) => b.page === 0 && !b.winner_id && (b.a_id === my.id || b.b_id === my.id));
 
   const Stat = ({ n, v }: any) => (
@@ -77,15 +79,15 @@ export default function App() {
       <div className="wrap">
         <div className="card"><h2>Выбрать бойца</h2>
           <p className="mut">Выбор окончательный. Сменить можно только через «Освободить бойца».</p></div>
-        <div className="sub">{Object.keys(DIV).map(k =>
-          <button key={k} className={div === k ? "on" : ""} onClick={() => setDiv(k)}>{DIV[k]}</button>)}</div>
+        <div className="sub">{categoryRows.map((x:any) =>
+          <button key={x.key} className={div === x.key ? "on" : ""} onClick={() => setDiv(x.key)}>{x.title}</button>)}</div>
         <div className="grid">
           {st.fighters.filter((f: any) => f.div === div).map((f: any) => (
             <div className="f" key={f.id} onClick={() => setSheet(
               <>
                 <h3>{f.name}</h3>
                 <img src={f.img} alt={f.name} style={{ width: "100%", borderRadius: 12, maxHeight: 220, objectFit: "cover", objectPosition: "top" }} />
-                <p className="mut">{DIV[f.div]} · #{f.rank} · {f.record}</p>
+                <p className="mut">{divTitle(f.div)} · #{f.rank} · {f.record}</p>
                 {f.owner ? <p className="mut">Занят: @{f.owner}</p>
                   : <button className="btn" onClick={() => call("/fighter/take", { id: f.id })}>Выбрать</button>}
               </>
@@ -193,8 +195,8 @@ export default function App() {
     roster: (
       <>
         <div className="sub">
-          {Object.keys(DIV).map(k =>
-            <button key={k} className={rosterMode === "weight" && div === k ? "on" : ""} onClick={() => {setDiv(k);setRosterMode("weight");}}>{DIV[k]}</button>)}
+          {categoryRows.map((x:any) =>
+            <button key={x.key} className={rosterMode === "weight" && div === x.key ? "on" : ""} onClick={() => {setDiv(x.key);setRosterMode("weight");}}>{x.title}</button>)}
           <button className={rosterMode === "p4p" ? "on" : ""} onClick={() => setRosterMode("p4p")}>Рейтинг P4P</button>
         </div>
         {rosterMode === "p4p" ? <P4PTab st={st} call={call} setSheet={setSheet} /> : <>
@@ -205,10 +207,13 @@ export default function App() {
             {!st.fighters.some((f: any) => f.div === div && f.champion) && <p className="mut">Пусто</p>}
           </div>
           <div className="card"><h3>Рейтинг</h3>
-            {st.fighters.filter((f: any) => f.div === div && !f.champion && !f.unranked).map((f: any) =>
-              <div className="li" key={f.id}><img src={f.img} />
+            {Array.from({length:15},(_,i)=>i+1).map((position:number)=>{
+              const f=st.fighters.find((x:any)=>x.div===div && !x.champion && !x.unranked && Number(x.rank)===position);
+              return f ? <div className="li" key={f.id}><img src={f.img} />
                 <div className="g"><b>{f.name} {f.bmf_champion ? "· Чемпион BMF" : ""} {f.inj_type ? "🚑" : ""}</b>
-                  <span className="mut">{f.record}{f.owner ? " · @" + f.owner : ""}</span></div><b>{f.rank}</b></div>)}
+                  <span className="mut">{f.record}{f.owner ? " · @" + f.owner : ""}</span></div><b>{position}</b></div>
+                : <div className="li" key={"empty"+position}><b>{position}</b><div className="g"><span className="mut">Свободное место</span></div>{st.admin && <button className="btn gray" onClick={()=>setSheet(<><h3>Добавить бойца на место #{position}</h3><p className="mut">Создай нового бойца и укажи параметры в панели управления.</p></>)}>+</button>}</div>;
+            })}
           </div>
           {st.fighters.some((f: any) => f.div === div && f.unranked) &&
             <div className="card"><h3>Вне рейтинга</h3>
@@ -743,7 +748,7 @@ function MoreTab({ st, call, setSheet }: any) {
       <button className="btn sec" onClick={() => setSheet(
         <><h3>Добавить бойца в ростер</h3>
           <label>Имя</label><input id="nn" />
-          <label>Дивизион</label><select id="nd"><option value="light">Лёгкий</option><option value="middle">Средний</option><option value="heavy">Тяжёлый</option></select>
+          <label>Дивизион</label><select id="nd">{(st.categories||[{key:"light",title:"Лёгкий вес"},{key:"middle",title:"Средний вес"},{key:"heavy",title:"Тяжёлый вес"}]).map((x:any)=><option key={x.key} value={x.key}>{x.title}</option>)}</select>
           <label>Ссылка на фото</label><input id="ni" placeholder="https://..." />
           <label>Рекорд</label><input id="nr" defaultValue="0-0-0" />
           <button className="btn" onClick={() => {

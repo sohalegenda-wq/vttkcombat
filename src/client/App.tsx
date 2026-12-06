@@ -122,7 +122,7 @@ export default function App() {
             <img src={my.img} alt={my.name} style={{ width: 92, height: 110, borderRadius: 14, objectFit: "cover", objectPosition: "top" }} />
             <div>
               <h2 style={{ fontSize: 20 }}>{my.name}</h2>
-              <div className="mut">@{my.owner} · {DIV[my.div]}</div>
+              <div className="mut">@{my.owner} · {divTitle(my.div)}</div>
               <div style={{ marginTop: 6 }}>
                 <span className="pill">{my.record}</span>
                 <span className="pill">{my.champion ? "Чемпион" : "#" + my.rank}</span>
@@ -800,7 +800,7 @@ function MoreTab({ st, call, setSheet }: any) {
       <button className="btn gray" onClick={() => api("/notifications").then(n =>
         setSheet(<><h3>Уведомления</h3>{n.length ? n.map((x: any) =>
           <div className="li" key={x.id}><div className="g">{x.text}<span className="mut">{x.created_at}</span></div></div>)
-          : <p className="mut">Пусто</p>}</>))}>Уведомления</button>
+          : <p className="mut">Пусто</p>}</>))}>Уведомления {st.notificationCount>0 && <span className="bd">● {st.notificationCount}</span>}</button>
     </div>}
   </>;
 }

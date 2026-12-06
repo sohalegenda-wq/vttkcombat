@@ -610,6 +610,16 @@ export default {
           return json({ ok: true });
         }
 
+        case "/api/admin/history/update": {
+          need(admin);
+          const id=Number(body.id);
+          if (!Number.isInteger(id) || !String(body.opponent||"").trim()) return bad("Укажите запись и соперника");
+          if (!["Победа","Поражение","Ничья"].includes(body.result)) return bad("Неверный итог");
+          if (!["TKO","KO","SUB","DEC","SQ","DRAW"].includes(body.method)) return bad("Неверный способ");
+          await db.prepare("UPDATE history SET opponent=?,win=?,method=?,round=?,time=? WHERE id=?")
+            .bind(String(body.opponent).trim(),body.result==="Победа"?1:body.result==="Поражение"?0:2,body.method,String(body.round||""),String(body.time||""),id).run();
+          return json({ok:true});
+        }
         case "/api/admin/history/delete": {
           need(admin);
           await db.prepare("DELETE FROM history WHERE id=?").bind(body.id).run();

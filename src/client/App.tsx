@@ -627,8 +627,10 @@ function WeightCampTab({st,my,load}:any) {
   };
   const saved=st.campPlan && (!st.myBout || st.campPlan.bout_id===st.myBout.id) ? st.campPlan : null;
   const savedResult=saved?.result ? JSON.parse(saved.result) : null;
+  const myWeighin=st.myBout ? (st.myBout.a_id===my?.id?st.myBout.weighin_a:st.myBout.weighin_b) : null;
   if(!my) return <div className="card"><h3>Весогонка</h3><p className="mut">Сначала выбери бойца.</p></div>;
   if(!st.myBout && saved?.status!=="completed") return <div className="card"><h3>Весогонка</h3><p className="mut">Раздел откроется после назначения боя.</p></div>;
+  if(st.myBout && myWeighin==="admin_approved" && !saved) return <div className="card"><h3>Весогонка</h3><p className="ok">Администратор подтвердил допуск к бою.</p></div>;
   return <div className="card">
     <h3>Весогонка</h3>
     <p className="mut">Игровая симуляция подготовки. Выборы не являются рекомендациями по реальному снижению веса.</p>

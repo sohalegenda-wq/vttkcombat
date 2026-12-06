@@ -417,8 +417,13 @@ export default {
           const restoreW=restore(W), restoreL=restore(L);
           if (restoreW) ops.push(restoreW); if (restoreL) ops.push(restoreL);
           if (!isDraw && W.div===L.div && !W.champion && !L.champion && Number(W.rank)>Number(L.rank)) {
-            ops.push(db.prepare("UPDATE fighters SET rank=? WHERE id=?").bind(L.rank,W.id));
-            ops.push(db.prepare("UPDATE fighters SET rank=? WHERE id=?").bind(W.rank,L.id));
+            if (W.unranked || Number(W.rank)>15) {
+              ops.push(db.prepare("UPDATE fighters SET rank=?,unranked=0 WHERE id=?").bind(L.rank,W.id));
+              ops.push(db.prepare("UPDATE fighters SET rank=999,unranked=1 WHERE id=?").bind(L.id));
+            } else {
+              ops.push(db.prepare("UPDATE fighters SET rank=? WHERE id=?").bind(L.rank,W.id));
+              ops.push(db.prepare("UPDATE fighters SET rank=? WHERE id=?").bind(W.rank,L.id));
+            }
           }
           const purse=Math.max(0,Math.floor(Number(b.purse||20000))), share=Math.floor(purse/2);
           ops.push(db.prepare("UPDATE fighters SET balance=balance+? WHERE id=?").bind(share,W.id));

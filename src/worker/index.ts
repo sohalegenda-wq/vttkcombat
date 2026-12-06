@@ -583,9 +583,18 @@ export default {
           await db.batch([db.prepare("UPDATE fighters SET bmf_champion=0"),db.prepare("UPDATE fighters SET bmf_champion=1 WHERE id=?").bind(Number(body.fighter_id))]);
           return json({ok:true});
         }
+        case "/api/camp/draft": {
+          const f=await myFighter(env,me.username);
+          const bout=await db.prepare("SELECT id FROM bouts WHERE page=0 AND cancelled=0 AND winner_id IS NULL AND method IS NULL AND (a_id=? OR b_id=?) ORDER BY id DESC LIMIT 1").bind(f.id,f.id).first<any>();
+          if (!bout) return bad("Весогонка откроется после назначения активного боя");
+          const plan=Array.isArray(body.plan)?body.plan:[], sections=["training","nutrition","recovery","rest"];
+          if (plan.length>4 || new Set(plan.map((x:any)=>x.section)).size!==plan.length || plan.some((x:any)=>!sections.includes(x.section) || typeof x.choice!=="string")) return bad("Некорректный черновик плана");
+          await db.prepare("INSERT INTO fighter_camp_plans(fighter_id,bout_id,plan,status,result) VALUES (?,?,?,'draft',NULL) ON CONFLICT(fighter_id) DO UPDATE SET bout_id=excluded.bout_id,plan=excluded.plan,status='draft',result=NULL,updated_at=datetime('now')").bind(f.id,bout.id,JSON.stringify(plan)).run();
+          return json({ok:true});
+        }
         case "/api/camp/plan": {
           const f=await myFighter(env,me.username);
-          const bout=await db.prepare("SELECT id FROM bouts WHERE page=0 AND cancelled=0 AND winner_id IS NULL AND (a_id=? OR b_id=?) ORDER BY id DESC LIMIT 1").bind(f.id,f.id).first<any>();
+          const bout=await db.prepare("SELECT id FROM bouts WHERE page=0 AND cancelled=0 AND winner_id IS NULL AND method IS NULL AND (a_id=? OR b_id=?) ORDER BY id DESC LIMIT 1").bind(f.id,f.id).first<any>();
           if (!bout) return bad("Весогонка откроется после назначения боя");
           const plan=Array.isArray(body.plan)?body.plan:[], sections=["training","nutrition","recovery","rest"];
           if (plan.length!==4 || new Set(plan.map((x:any)=>x.section)).size!==4 || sections.some(s=>!plan.some((x:any)=>x.section===s && typeof x.choice==="string"))) return bad("Составьте план из четырёх разных разделов");

@@ -212,7 +212,7 @@ export default function App() {
               return f ? <div className="li" key={f.id}><img src={f.img} />
                 <div className="g"><b>{f.name} {f.bmf_champion ? "· Чемпион BMF" : ""} {f.inj_type ? "🚑" : ""}</b>
                   <span className="mut">{f.record}{f.owner ? " · @" + f.owner : ""}</span></div><b>{position}</b></div>
-                : <div className="li" key={"empty"+position}><b>{position}</b><div className="g"><span className="mut">Свободное место</span></div>{st.admin && <button className="btn gray" onClick={()=>setSheet(<><h3>Добавить бойца на место #{position}</h3><p className="mut">Создай нового бойца и укажи параметры в панели управления.</p></>)}>+</button>}</div>;
+                : <div className="li" key={"empty"+position}><b>{position}</b><div className="g"><span className="mut">Свободное место</span></div>{st.admin && <button className="btn gray" onClick={()=>setSheet(<><h3>Кого поставить на место #{position}?</h3>{st.fighters.filter((x:any)=>x.div===div&&x.unranked).map((x:any)=><div className="li" key={x.id}><img src={x.img}/><div className="g"><b>{x.name}</b><span className="mut">Вне рейтинга</span></div><button className="btn sec" onClick={()=>call("/admin/roster/assign",{fighter_id:x.id,div,rank:position})}>Поставить</button></div>)}</>)}>+</button>}</div>;
             })}
           </div>
           {st.fighters.some((f: any) => f.div === div && f.unranked) &&
@@ -701,6 +701,7 @@ function MoreTab({ st, call, setSheet }: any) {
       </div>
       <p className="mut">Управление ростером, турнирами, бойцами и состоянием лиги.</p>
       <button className="btn sec" onClick={() => setSheet(<RoleManager st={st} call={call} />)}>Управление ролями</button>
+      {st.adminTakeRequests?.length>0 && <div className="card"><h4>Новые заявки <span className="bd">●</span></h4>{st.adminTakeRequests.map((r:any)=><div className="li" key={r.id}><div className="g"><b>@{r.username}</b><span className="mut">Хочет бойца: {r.fighter_name}</span></div><button className="btn sec" onClick={()=>call("/admin/take-request",{id:r.id,action:"accept"})}>Принять</button><button className="btn gray" onClick={()=>call("/admin/take-request",{id:r.id,action:"reject"})}>Отказать</button></div>)}</div>}
       {(st.role === "owner" || st.role === "chief_admin") && <button className="btn sec" onClick={() => api("/admin/audit").then(rows => setSheet(
         <><h3>Журнал действий</h3>{rows.length ? rows.map((x:any) => <div className="li" key={x.id}><div className="g"><b>@{x.actor}: {x.action}</b><span className="mut">@{x.target} · {x.details} · {x.created_at}</span></div></div>) : <p className="mut">Записей пока нет</p>}</>
       ))}>Журнал действий</button>}

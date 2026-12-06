@@ -587,10 +587,10 @@ function CardTab({ st, call, setSheet, byId }: any) {
 
 function WeightCampTab({st,my,load}:any) {
   const sections:any = {
-    training:{title:"Тренировка",choices:["Кардио: игровая симуляция","Техническая тренировка","Лёгкая активность"],grades:["excellent","average","poor"]},
+    training:{title:"Тренировка",choices:["Ходьба: игровая активность","Сауна: условный этап симуляции","Спортзал: кардио-симуляция"],grades:["excellent","average","poor"]},
     nutrition:{title:"Питание",choices:["Сбалансированный рацион","Энергетический рацион","Рацион восстановления"],grades:["excellent","average","average"]},
     recovery:{title:"Восстановительные процедуры",choices:["Да, пройти процедуру","Нет, пропустить"],grades:["excellent","average"]},
-    rest:{title:"Отдых",choices:["6 часов (игровая оценка)","8 часов (игровая оценка)","10 часов (игровая оценка)"],grades:["average","excellent","excellent"]}
+    rest:{title:"Отдых",choices:["6 часов (игровая оценка)","11 часов (игровая оценка)","24 часа (игровая оценка)"],grades:["excellent","average","poor"]}
   };
   const [order,setOrder]=useState<any[]>([]);
   const [stage,setStage]=useState(0);
@@ -613,7 +613,7 @@ function WeightCampTab({st,my,load}:any) {
   const completeStep=async()=>{
     const activePlan=order.length ? order : JSON.parse(st.campPlan.plan);
     const item=activePlan[stage], cfg=sections[item.section];
-    const grade=cfg.grades[Math.floor(Math.random()*cfg.grades.length)];
+    const grade=item.section==="recovery" && item.choice.startsWith("Нет") ? "average" : cfg.grades[Math.floor(Math.random()*cfg.grades.length)];
     const next=[...results,{section:item.section,grade}];
     setResults(next);
     setMessage(cfg.title+": "+(grade==="excellent"?"Отлично":grade==="average"?"Средне":"Плохо"));

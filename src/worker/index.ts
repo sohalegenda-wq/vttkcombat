@@ -211,7 +211,7 @@ export default {
           const f = await db.prepare("SELECT owner FROM fighters WHERE id=?").bind(target).first();
           need(admin || f?.owner === me.username);
           await db.batch([
-            db.prepare("UPDATE fighters SET owner=NULL, record='0-0-0', balance=10000, status='Проспект', champion=0, boost=NULL WHERE id=?").bind(target),
+            db.prepare("UPDATE fighters SET owner=NULL, record='0-0-0', balance=10000, status='Проспект', champion=0, bmf_champion=0, boost=NULL WHERE id=?").bind(target),
             db.prepare("UPDATE users SET fighter_id=NULL WHERE fighter_id=?").bind(target),
             db.prepare("DELETE FROM history WHERE fighter_id=?").bind(target),
             db.prepare("DELETE FROM items WHERE fighter_id=?").bind(target),
@@ -264,6 +264,7 @@ export default {
           need(admin);
           const cat=await db.prepare("SELECT key FROM weight_categories WHERE key=?").bind(body.div).first();
           if (!cat || !String(body.name||"").trim()) return bad("Укажите имя и корректную весовую категорию");
+          for (const k of ["strike","defence","grap","stam"]) if (body[k]!==undefined && (!Number.isFinite(Number(body[k]))||Number(body[k])<0||Number(body[k])>100)) return bad("Параметры бойца должны быть от 0 до 100");
           await db.prepare("INSERT INTO fighters (name,div,rank,img,record,unranked,strike,defence,grap,stam,status) VALUES (?,?,999,?,?,1,?,?,?,?,?)")
             .bind(String(body.name).trim(), body.div, body.img || "", body.record || "0-0-0",
               Number(body.strike)||60,Number(body.defence)||60,Number(body.grap)||60,Number(body.stam)||60,String(body.status||"Проспект")).run();
@@ -279,6 +280,7 @@ export default {
           for (const k of ["strike", "defence", "grap", "stam", "champion", "unranked", "rank", "popularity", "balance", "bmf_champion"]) {
             if (body[k] !== undefined && !Number.isFinite(Number(body[k]))) return bad("Некорректное значение: " + k);
           }
+          if (Number(body.bmf_champion)===1) await db.prepare("UPDATE fighters SET bmf_champion=0 WHERE id<>?").bind(body.id).run();
           await db.prepare(
             `UPDATE fighters SET ${fields.map((k, i) => `${k}=?${i + 1}`).join(",")} WHERE id=?${fields.length + 1}`
           ).bind(...fields.map(k => k === "owner" ? (body[k] || null) : body[k]), body.id).run();
@@ -289,11 +291,13 @@ export default {
           need(admin);
           const oa=Number(String(body.odds_a ?? 1.5).replace(",", ".")), ob=Number(String(body.odds_b ?? 1.5).replace(",", "."));
           if (!Number.isFinite(oa)||!Number.isFinite(ob)||oa<1.01||oa>5||ob<1.01||ob>5) return bad("Коэффициент должен быть от 1.01 до 5.00");
-          if (Number(body.a)===Number(body.b)) return bad("Нельзя поставить бойца против самого себя");
+          if (!Number.isInteger(Number(body.a)) || !Number.isInteger(Number(body.b)) || Number(body.a)===Number(body.b)) return bad("Выберите двух разных бойцов");
+          const fightersExist=await db.prepare("SELECT COUNT(*) AS n FROM fighters WHERE id IN (?,?)").bind(Number(body.a),Number(body.b)).first<any>();
+          if (Number(fightersExist?.n)!==2) return bad("Один из бойцов не найден");
           await db.prepare(
             "INSERT INTO bouts (page,tournament,a_id,b_id,importance,is_title,odds_a,odds_b,purse) VALUES (?,?,?,?,?,?,?,?,?)"
           ).bind(body.page || 0, body.tournament || "", body.a, body.b, body.importance || "Прелим",
-                 body.title ? 1 : 0,oa,ob,Math.max(0,Math.floor(Number(body.purse)||20000))).run();
+                 body.title ? 1 : 0,oa,ob,body.purse!==undefined && Number.isFinite(Number(body.purse)) ? Math.max(0,Math.floor(Number(body.purse))) : 20000).run();
           const created=await db.prepare("SELECT id FROM bouts ORDER BY id DESC LIMIT 1").first<any>();
           for (const fighterId of [Number(body.a),Number(body.b)]) {
             const owner=await db.prepare("SELECT owner,name FROM fighters WHERE id=?").bind(fighterId).first<any>();
@@ -395,7 +399,8 @@ export default {
             db.prepare("UPDATE bouts SET winner_id=?,method=?,round=?,time=? WHERE id=?")
               .bind(isDraw ? null : body.winner, body.method, body.round, body.time, body.id),
             ...(isDraw ? [
-              db.prepare("UPDATE fighters SET record=record, boost=NULL WHERE id IN (?,?)").bind(W.id, L.id),
+              db.prepare("UPDATE fighters SET record=?, boost=NULL WHERE id=?").bind(inc(W.record,2),W.id),
+              db.prepare("UPDATE fighters SET record=?, boost=NULL WHERE id=?").bind(inc(L.record,2),L.id),
               db.prepare("INSERT INTO history (fighter_id,opponent,win,method,round,time) VALUES (?,?,2,?,?,?)")
                 .bind(W.id, L.name, body.method, body.round, body.time),
               db.prepare("INSERT INTO history (fighter_id,opponent,win,method,round,time) VALUES (?,?,2,?,?,?)")

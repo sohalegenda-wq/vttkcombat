@@ -598,16 +598,17 @@ function WeightCampTab({st,my,load}:any) {
     recovery:{title:"Восстановительные процедуры",choices:["Да, пройти процедуру","Нет, пропустить"],grades:["excellent","average"]},
     rest:{title:"Отдых",choices:["6 часов (игровая оценка)","11 часов (игровая оценка)","24 часа (игровая оценка)"],grades:["excellent","average","poor"]}
   };
+  const initialProgress=(()=>{try{return st.campPlan?.progress?JSON.parse(st.campPlan.progress):{stage:0,results:[]};}catch{return {stage:0,results:[]};}})();
   const [order,setOrder]=useState<any[]>(()=>{
     try {
       const p=st.campPlan;
       return p && (!st.myBout || p.bout_id===st.myBout.id) && p.status==="draft" ? JSON.parse(p.plan) : [];
     } catch { return []; }
   });
-  const [stage,setStage]=useState(0);
+  const [stage,setStage]=useState(Number(initialProgress.stage)||0);
   const [choice,setChoice]=useState("");
-  const [results,setResults]=useState<any[]>([]);
-  const [running,setRunning]=useState(false);
+  const [results,setResults]=useState<any[]>(initialProgress.results||[]);
+  const [running,setRunning]=useState(st.campPlan?.status==="in_progress");
   const [message,setMessage]=useState("");
   const [secondsLeft,setSecondsLeft]=useState(90);
   const keys=["training","nutrition","recovery","rest"];
@@ -627,7 +628,12 @@ function WeightCampTab({st,my,load}:any) {
     try { await api("/camp/plan",{plan:order}); setMessage("План готов. Все четыре раздела сохранены."); load(); }
     catch(e:any){setMessage(e.message);}
   };
-  const begin=()=>{setRunning(true);setStage(0);setResults([]);setSecondsLeft(90);setMessage("Игровой лагерь начат.");};
+  const begin=async()=>{
+    try {
+      await api("/camp/start-run",{});
+      setRunning(true);setStage(0);setResults([]);setSecondsLeft(90);setMessage("Игровой лагерь начат.");load();
+    } catch(e:any){setMessage(e.message);}
+  };
   const completeStep=async()=>{
     const activePlan=order.length ? order : JSON.parse(st.campPlan.plan);
     const item=activePlan[stage], cfg=sections[item.section];
@@ -639,9 +645,12 @@ function WeightCampTab({st,my,load}:any) {
       try { const r=await api("/camp/finish",{results:next}); setMessage("Весогонка завершена: "+(r.outcome==="excellent"?"отличная":r.outcome==="average"?"средняя":"плохая")); setRunning(false); load(); }
       catch(e:any){setMessage(e.message);setRunning(false);}
     } else {
-      const nextItem=activePlan[stage+1];
+      const nextStage=stage+1;
+      try { await api("/camp/progress",{stage:nextStage,results:next}); }
+      catch(e:any){setMessage("Не удалось сохранить этап: "+e.message);return;}
+      const nextItem=activePlan[nextStage];
       if(nextItem?.section==="training" && nextItem.choice.includes("Спортзал")) setSecondsLeft(90);
-      setStage(stage+1);
+      setStage(nextStage);load();
     }
   };
   const saved=st.campPlan && (!st.myBout || st.campPlan.bout_id===st.myBout.id) ? st.campPlan : null;

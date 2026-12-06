@@ -243,10 +243,13 @@ export default {
 
         case "/api/bout/add": {
           need(admin);
+          const oa=Number(body.odds_a ?? 1.5), ob=Number(body.odds_b ?? 1.5);
+          if (!Number.isFinite(oa)||!Number.isFinite(ob)||oa<1.01||oa>5||ob<1.01||ob>5) return bad("Коэффициент должен быть от 1.01 до 5.00");
+          if (Number(body.a)===Number(body.b)) return bad("Нельзя поставить бойца против самого себя");
           await db.prepare(
-            "INSERT INTO bouts (page,tournament,a_id,b_id,importance,is_title) VALUES (?,?,?,?,?,?)"
+            "INSERT INTO bouts (page,tournament,a_id,b_id,importance,is_title,odds_a,odds_b) VALUES (?,?,?,?,?,?,?,?)"
           ).bind(body.page || 0, body.tournament || "", body.a, body.b, body.importance || "Прелим",
-                 body.title ? 1 : 0).run();
+                 body.title ? 1 : 0,oa,ob).run();
           return json({ ok: true });
         }
 
@@ -259,10 +262,11 @@ export default {
         }
         case "/api/bout/update": {
           need(admin);
-          const allowed=["page","tournament","a_id","b_id","importance","is_title"];
+          const allowed=["page","tournament","a_id","b_id","importance","is_title","odds_a","odds_b"];
           const fields=allowed.filter(k=>body[k]!==undefined);
           if(!fields.length) return bad("Нет изменений");
           if(body.a_id && body.b_id && Number(body.a_id)===Number(body.b_id)) return bad("Нельзя поставить бойца против самого себя");
+          for (const k of ["odds_a","odds_b"]) if (body[k]!==undefined && (!Number.isFinite(Number(body[k]))||Number(body[k])<1.01||Number(body[k])>5)) return bad("Коэффициент должен быть от 1.01 до 5.00");
           await db.prepare(`UPDATE bouts SET ${fields.map((k,i)=>k+"=?"+(i+1)).join(",")} WHERE id=?${fields.length+1}`)
             .bind(...fields.map(k=>body[k]),body.id).run();
           return json({ok:true});
@@ -353,6 +357,7 @@ export default {
           if (restoreW) ops.push(restoreW); if (restoreL) ops.push(restoreL);
           await db.prepare("DELETE FROM training_sessions WHERE fighter_id IN (?,?)").bind(W.id,L.id).run();
           await db.batch(ops);
+          await db.prepare("UPDATE prediction_points SET points=points+1,earned=earned+1,updated_at=datetime('now') WHERE fighter_id IN (SELECT bettor_fighter_id FROM fight_predictions WHERE bout_id=? AND picked_fighter_id=?)").bind(body.id,body.winner).run();
           await db.prepare("UPDATE fight_predictions SET awarded=1 WHERE bout_id=?").bind(body.id).run();
           return json({ ok: true });
         }

@@ -137,9 +137,9 @@ export default function App() {
           {my.inj_type && <p className="bd">Травмирован: {my.inj_type} · {my.inj_sev} · пропуск {my.inj_miss} кард(ов)</p>}
           <p className={inCard ? "ok" : "mut"}>{inCard ? "Дерётся в следующем карде" : "Боя нет"}</p>
           <button className="btn sec" onClick={() => setSheet(
-            st.myBout ? <><h3>Мой бой</h3><div className="li"><img src={st.myBout.opponent_img}/><div className="g"><b>{st.myBout.opponent_name}</b><span className="mut">{DIV[byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.div]} · {byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.record}</span></div></div><p className="mut">{st.myBout.tournament} · {st.myBout.importance}</p></> : <><h3>Мой бой</h3><p className="mut">Ты не получал бой.</p></>
+            st.myBout ? <><h3>Мой бой</h3><div className="li"><img src={st.myBout.opponent_img}/><div className="g"><b>{st.myBout.opponent_name}</b><span className="mut">{divTitle(byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.div)} · {byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.record} · Удар {byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.strike} · Защита {byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.defence} · Борьба {byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.grap} · Выносливость {byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.stam}</span></div></div><p className="mut">{st.myBout.tournament} · {st.myBout.importance}</p></> : <><h3>Мой бой</h3><p className="mut">Ты не получал бой.</p></>
           )}>Мой бой</button>
-          {my.div !== "heavy" && <button className="btn sec" onClick={() => call("/fighter/category-request")}>Подняться в весе</button>}
+          {categoryRows.findIndex((x:any)=>x.key===my.div) < categoryRows.length-1 && <button className="btn sec" onClick={() => call("/fighter/category-request")}>Подняться в весе</button>}
           <div style={{ marginTop: 8 }}>
             <div className="mut">Популярность: {my.popularity} подписчиков</div>
             <div className="bar"><i style={{ width: Math.min(100, my.popularity / 100) + "%" }} /></div>
@@ -517,6 +517,13 @@ function CardTab({ st, call, setSheet, byId }: any) {
             textDecoration: b.cancelled ? "line-through" : "none" }}>
             <div className="mut" style={{ fontSize: 12 }}>{b.tournament || "Турнир"} · {b.importance}{b.is_title ? " · титульный" : ""}</div>
              <div className="mut" style={{fontSize:12,marginTop:4}}>Коэффициенты: {A.name} x{Number(b.odds_a||1.5).toFixed(2)} · {B.name} x{Number(b.odds_b||1.5).toFixed(2)}</div>
+             {(b.weighin_a||b.weighin_b) && <p className="mut">Весогонка: {A.name} — {b.weighin_a||"не пройдена"} · {B.name} — {b.weighin_b||"не пройдена"}</p>}
+             {st.admin && !b.winner_id && <div className="row">
+               {!b.weighin_a && <button className="btn gray" onClick={()=>call("/admin/weighin/approve",{bout_id:b.id,fighter_id:A.id})}>Подтвердить вес: {A.name}</button>}
+               {!b.weighin_b && <button className="btn gray" onClick={()=>call("/admin/weighin/approve",{bout_id:b.id,fighter_id:B.id})}>Подтвердить вес: {B.name}</button>}
+             </div>}
+             {(b.weighin_a==="3kg"||b.weighin_b==="3kg") && <p className="bd">Перевес 3 кг. Администратор может отменить бой.</p>}
+             {(b.weighin_a==="1.5kg"||b.weighin_b==="1.5kg") && <p className="mut">Перевес 1,5 кг: 30% виртуального гонорара будет передано сопернику после результата.</p>}
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
               {[A, B].map((f: any, i) => (
                 <React.Fragment key={f.id}>
@@ -610,13 +617,19 @@ function WeightCampTab({st,my,load}:any) {
       catch(e:any){setMessage(e.message);setRunning(false);}
     } else setStage(stage+1);
   };
-  const saved=st.campPlan;
+  const saved=st.campPlan?.bout_id===st.myBout?.id ? st.campPlan : null;
+  const savedResult=saved?.result ? JSON.parse(saved.result) : null;
   if(!my) return <div className="card"><h3>Весогонка</h3><p className="mut">Сначала выбери бойца.</p></div>;
   if(!st.myBout) return <div className="card"><h3>Весогонка</h3><p className="mut">Раздел откроется после назначения боя.</p></div>;
   return <div className="card">
     <h3>Весогонка</h3>
     <p className="mut">Игровая симуляция подготовки. Выборы не являются рекомендациями по реальному снижению веса.</p>
-    {!saved || saved.status!=="planned" ? <>
+    {saved?.status==="completed" ? <>
+      <h4>Итог весогонки</h4>
+      <p className={savedResult?.outcome==="excellent"?"ok":savedResult?.outcome==="poor"?"bd":"mut"}>{savedResult?.outcome==="excellent"?"Отличная весогонка":savedResult?.outcome==="average"?"Средняя весогонка":"Плохая весогонка"}</p>
+      <p className="mut">Отлично: {savedResult?.counts?.excellent||0} · Средне: {savedResult?.counts?.average||0} · Плохо: {savedResult?.counts?.poor||0}</p>
+      {savedResult?.outcome==="poor" && <><p className="bd">Ты уверен, что хочешь выйти на бой?</p><div className="row"><button className="btn" onClick={()=>api("/camp/ready",{ready:true}).then(()=>{setMessage("Ты подтвердил готовность к бою.");load();}).catch((e:any)=>setMessage(e.message))}>Да, готов</button><button className="btn gray" onClick={()=>api("/camp/ready",{ready:false}).then(()=>{setMessage("Администратор уведомлён. Бой отменён.");load();}).catch((e:any)=>setMessage(e.message))}>Нет, не готов</button></div></>}
+    </> : !saved ? <>
       <p className="mut">Составь порядок лагеря. Выбери раздел, затем его игровой вариант. После четырёх разделов план можно запустить.</p>
       {order.length<4 && <>
         <b>Шаг {order.length+1}. С чего начнёшь лагерь?</b>

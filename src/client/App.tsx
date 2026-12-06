@@ -633,12 +633,14 @@ function WeightCampTab({st,my,load}:any) {
       <h4>Итог весогонки</h4>
       <p className={savedResult?.outcome==="excellent"?"ok":savedResult?.outcome==="poor"?"bd":"mut"}>{savedResult?.outcome==="excellent"?"Отличная весогонка":savedResult?.outcome==="average"?"Средняя весогонка":"Плохая весогонка"}</p>
       <p className="mut">Отлично: {savedResult?.counts?.excellent||0} · Средне: {savedResult?.counts?.average||0} · Плохо: {savedResult?.counts?.poor||0}</p>
-      {savedResult?.outcome==="poor" && <><p className="bd">Ты уверен, что хочешь выйти на бой?</p><div className="row"><button className="btn" onClick={()=>api("/camp/ready",{ready:true}).then(()=>{setMessage("Ты подтвердил готовность к бою.");load();}).catch((e:any)=>setMessage(e.message))}>Да, готов</button><button className="btn gray" onClick={()=>api("/camp/ready",{ready:false}).then(()=>{setMessage("Администратор уведомлён. Бой отменён.");load();}).catch((e:any)=>setMessage(e.message))}>Нет, не готов</button></div></>}
+      {savedResult?.outcome==="poor" && st.myBout && (st.myBout.a_id===my.id?st.myBout.weighin_a:st.myBout.weighin_b)!=="poor_ready" && (st.myBout.a_id===my.id?st.myBout.weighin_a:st.myBout.weighin_b)!=="admin_approved" && <><p className="bd">Ты уверен, что хочешь выйти на бой?</p><div className="row"><button className="btn" onClick={()=>api("/camp/ready",{ready:true}).then(()=>{setMessage("Ты подтвердил готовность к бою.");load();}).catch((e:any)=>setMessage(e.message))}>Да, готов</button><button className="btn gray" onClick={()=>api("/camp/ready",{ready:false}).then(()=>{setMessage("Администратор уведомлён. Бой отменён.");load();}).catch((e:any)=>setMessage(e.message))}>Нет, не готов</button></div></>}
+      {savedResult?.outcome==="poor" && st.myBout && (st.myBout.a_id===my.id?st.myBout.weighin_a:st.myBout.weighin_b)==="poor_ready" && <p className="ok">Ты подтвердил готовность к бою.</p>}
+      {savedResult?.outcome==="poor" && st.myBout && (st.myBout.a_id===my.id?st.myBout.weighin_a:st.myBout.weighin_b)==="admin_approved" && <p className="ok">Администратор подтвердил допуск.</p>}
     </> : !saved ? <>
       <p className="mut">Составь порядок лагеря. Выбери раздел, затем его игровой вариант. После четырёх разделов план можно запустить.</p>
       {order.length<4 && <>
         <b>Шаг {order.length+1}. С чего начнёшь лагерь?</b>
-        <div className="row">{keys.filter(k=>!order.some((x:any)=>x.section===k)).map(k=><button className="btn sec" key={k} onClick={()=>chooseSection(k)}>{sections[k].title}</button>)}</div>
+        {(order.length===0 || order[order.length-1].choice!=="") && <div className="row">{keys.filter(k=>!order.some((x:any)=>x.section===k)).map(k=><button className="btn sec" key={k} onClick={()=>chooseSection(k)}>{sections[k].title}</button>)}</div>}
         {order.length>0 && <div className="mut">Порядок: {order.map((x:any)=>sections[x.section].title).join(" → ")}</div>}
         {order.length>0 && order[order.length-1].choice==="" && <><h4>{sections[order[order.length-1].section].title}: выбери вариант</h4>{sections[order[order.length-1].section].choices.map((x:string)=><button className="btn sec" key={x} onClick={()=>chooseOption(x)}>{x}</button>)}</>}
       </>}

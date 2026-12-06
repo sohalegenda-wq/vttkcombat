@@ -288,8 +288,9 @@ export default {
           const created=await db.prepare("SELECT id FROM bouts ORDER BY id DESC LIMIT 1").first<any>();
           for (const fighterId of [Number(body.a),Number(body.b)]) {
             const owner=await db.prepare("SELECT owner,name FROM fighters WHERE id=?").bind(fighterId).first<any>();
+            const opponent=await db.prepare("SELECT name FROM fighters WHERE id=?").bind(Number(body.a)===fighterId?Number(body.b):Number(body.a)).first<any>();
             const user=owner?.owner ? await db.prepare("SELECT tg_id FROM users WHERE username=?").bind(owner.owner).first<any>() : null;
-            if (user?.tg_id) await tg(env,"sendMessage",{chat_id:user.tg_id,text:"Вам назначен бой в VTTK KOMBAT. Соперник: "+(Number(body.a)===fighterId?"боец 2":"боец 1")+". Откройте приложение и составьте игровой план весогонки."});
+            if (user?.tg_id) await tg(env,"sendMessage",{chat_id:user.tg_id,text:"Вам назначен бой в VTTK KOMBAT: "+owner.name+" против "+(opponent?.name||"соперника")+". Откройте приложение и составьте игровой план весогонки."});
           }
           return json({ ok: true, bout_id:created?.id });
         }
@@ -610,6 +611,9 @@ export default {
           const side=Number(body.fighter_id)===bout.a_id?"a":Number(body.fighter_id)===bout.b_id?"b":null;
           if (!side) return bad("Боец не участвует в этом бою");
           await db.prepare("UPDATE bouts SET weighin_"+side+"='admin_approved' WHERE id=?").bind(bout.id).run();
+          const fighter=await db.prepare("SELECT owner,name FROM fighters WHERE id=?").bind(Number(body.fighter_id)).first<any>();
+          const user=fighter?.owner ? await db.prepare("SELECT tg_id FROM users WHERE username=?").bind(fighter.owner).first<any>() : null;
+          if(user?.tg_id) await tg(env,"sendMessage",{chat_id:user.tg_id,text:"Администратор подтвердил твой допуск к бою без прохождения игровой весогонки."});
           return json({ok:true});
         }
         case "/api/camp/start": {

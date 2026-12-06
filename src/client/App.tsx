@@ -584,7 +584,8 @@ function WeightCampTab({st,my,load}:any) {
   };
   const begin=()=>{setRunning(true);setStage(0);setResults([]);setMessage("Игровой лагерь начат.");};
   const completeStep=async()=>{
-    const item=order[stage], cfg=sections[item.section];
+    const activePlan=order.length ? order : JSON.parse(st.campPlan.plan);
+    const item=activePlan[stage], cfg=sections[item.section];
     const grade=cfg.grades[Math.floor(Math.random()*cfg.grades.length)];
     const next=[...results,{section:item.section,grade}];
     setResults(next);
@@ -613,7 +614,7 @@ function WeightCampTab({st,my,load}:any) {
       <h4>План готов</h4>
       {JSON.parse(saved.plan).map((x:any,i:number)=><p className="mut" key={i}>{i+1}. {sections[x.section]?.title}: {x.choice}</p>)}
       {!running ? <button className="btn" onClick={begin}>Начать лагерь</button> : <>
-        <p className="mut">Этап {stage+1}/4 · {sections[order[stage]?.section]?.title || sections[JSON.parse(saved.plan)[stage].section].title}</p>
+        <p className="mut">Этап {stage+1}/4 · {sections[(order.length ? order : JSON.parse(saved.plan))[stage].section].title}</p>
         <button className="btn" onClick={completeStep}>Завершить игровой этап</button>
       </>}
     </>}

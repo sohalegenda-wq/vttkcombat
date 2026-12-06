@@ -604,6 +604,7 @@ function WeightCampTab({st,my,load}:any) {
   const [results,setResults]=useState<any[]>([]);
   const [running,setRunning]=useState(false);
   const [message,setMessage]=useState("");
+  const [secondsLeft,setSecondsLeft]=useState(90);
   const keys=["training","nutrition","recovery","rest"];
   const chooseSection=(key:string)=>{setOrder((v:any[])=>[...v,{section:key,choice:""}]);setChoice("");};
   const chooseOption=(value:string)=>{
@@ -615,7 +616,7 @@ function WeightCampTab({st,my,load}:any) {
     try { await api("/camp/plan",{plan:order}); setMessage("План готов. Все четыре раздела сохранены."); load(); }
     catch(e:any){setMessage(e.message);}
   };
-  const begin=()=>{setRunning(true);setStage(0);setResults([]);setMessage("Игровой лагерь начат.");};
+  const begin=()=>{setRunning(true);setStage(0);setResults([]);setSecondsLeft(90);setMessage("Игровой лагерь начат.");};
   const completeStep=async()=>{
     const activePlan=order.length ? order : JSON.parse(st.campPlan.plan);
     const item=activePlan[stage], cfg=sections[item.section];
@@ -626,10 +627,22 @@ function WeightCampTab({st,my,load}:any) {
     if(stage===3){
       try { const r=await api("/camp/finish",{results:next}); setMessage("Весогонка завершена: "+(r.outcome==="excellent"?"отличная":r.outcome==="average"?"средняя":"плохая")); setRunning(false); load(); }
       catch(e:any){setMessage(e.message);setRunning(false);}
-    } else setStage(stage+1);
+    } else {
+      const nextItem=activePlan[stage+1];
+      if(nextItem?.section==="training" && nextItem.choice.includes("Спортзал")) setSecondsLeft(90);
+      setStage(stage+1);
+    }
   };
   const saved=st.campPlan && (!st.myBout || st.campPlan.bout_id===st.myBout.id) ? st.campPlan : null;
   const savedResult=saved?.result ? JSON.parse(saved.result) : null;
+  const activePlan=order.length ? order : saved?.plan ? JSON.parse(saved.plan) : [];
+  const currentStep=activePlan[stage];
+  const gymSimulation=running && currentStep?.section==="training" && currentStep.choice.includes("Спортзал");
+  useEffect(()=>{
+    if(!gymSimulation || secondsLeft<=0) return;
+    const timer=setTimeout(()=>setSecondsLeft(s=>s-1),1000);
+    return ()=>clearTimeout(timer);
+  },[gymSimulation,secondsLeft]);
   const myWeighin=st.myBout ? (st.myBout.a_id===my?.id?st.myBout.weighin_a:st.myBout.weighin_b) : null;
   if(!my) return <div className="card"><h3>Весогонка</h3><p className="mut">Сначала выбери бойца.</p></div>;
   if(!st.myBout && saved?.status!=="completed") return <div className="card"><h3>Весогонка</h3><p className="mut">Раздел откроется после назначения боя.</p></div>;
@@ -658,7 +671,8 @@ function WeightCampTab({st,my,load}:any) {
       {JSON.parse(saved.plan).map((x:any,i:number)=><p className="mut" key={i}>{i+1}. {sections[x.section]?.title}: {x.choice}</p>)}
       {!running ? <button className="btn" onClick={begin}>Начать лагерь</button> : <>
         <p className="mut">Этап {stage+1}/4 · {sections[(order.length ? order : JSON.parse(saved.plan))[stage].section].title}</p>
-        <button className="btn" onClick={completeStep}>Завершить игровой этап</button>
+        {gymSimulation && <p className="mut">Кардио-симуляция: 1:30 · Осталось {Math.floor(secondsLeft/60)}:{String(secondsLeft%60).padStart(2,"0")}</p>}
+        <button className="btn" disabled={gymSimulation && secondsLeft>0} onClick={completeStep}>{gymSimulation && secondsLeft>0?"Ожидайте завершения симуляции":"Завершить игровой этап"}</button>
       </>}
     </>}
     {message && <p className="mut">{message}</p>}

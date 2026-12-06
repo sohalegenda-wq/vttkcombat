@@ -524,12 +524,13 @@ function CardTab({ st, call, setSheet, byId }: any) {
             textDecoration: b.cancelled ? "line-through" : "none" }}>
             <div className="mut" style={{ fontSize: 12 }}>{b.tournament || "Турнир"} · {b.importance}{b.is_title ? " · титульный" : ""}</div>
              <div className="mut" style={{fontSize:12,marginTop:4}}>Коэффициенты: {A.name} x{Number(b.odds_a||1.5).toFixed(2)} · {B.name} x{Number(b.odds_b||1.5).toFixed(2)}</div>
+             <div className="mut" style={{fontSize:12}}>Гонорар боя: {money(b.purse||20000)}</div>
              {(b.weighin_a||b.weighin_b) && <p className="mut">Весогонка: {A.name} — {b.weighin_a||"не пройдена"} · {B.name} — {b.weighin_b||"не пройдена"}</p>}
              {st.admin && !b.winner_id && <div className="row">
                {!b.weighin_a && <button className="btn gray" onClick={()=>call("/admin/weighin/approve",{bout_id:b.id,fighter_id:A.id})}>Подтвердить вес: {A.name}</button>}
                {!b.weighin_b && <button className="btn gray" onClick={()=>call("/admin/weighin/approve",{bout_id:b.id,fighter_id:B.id})}>Подтвердить вес: {B.name}</button>}
              </div>}
-             {(b.weighin_a==="3kg"||b.weighin_b==="3kg"||b.weighin_status==="poor") && <p className="bd">Перевес 3 кг. Администратор может отменить бой.</p>}
+             {(b.weighin_a==="3kg"||b.weighin_b==="3kg"||b.weighin_a==="poor_ready"||b.weighin_b==="poor_ready"||b.weighin_status==="poor") && <p className="bd">Перевес 3 кг. Администратор может отменить бой.</p>}
              {(b.weighin_a==="1.5kg"||b.weighin_b==="1.5kg") && <p className="mut">Перевес 1,5 кг: 30% виртуального гонорара будет передано сопернику после результата.</p>}
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
               {[A, B].map((f: any, i) => (

@@ -406,7 +406,7 @@ export default {
           if (penaltySide) {
             const penalizedId=penaltySide==="a"?b.a_id:b.b_id;
             const receiverId=penaltySide==="a"?b.b_id:b.a_id;
-            const fee=Math.floor(share*0.3);
+            const fee=Math.floor(purse*0.3);
             ops.push(db.prepare("UPDATE fighters SET balance=balance-? WHERE id=?").bind(fee,penalizedId));
             ops.push(db.prepare("UPDATE fighters SET balance=balance+? WHERE id=?").bind(fee,receiverId));
           }

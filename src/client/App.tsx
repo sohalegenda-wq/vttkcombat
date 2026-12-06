@@ -808,7 +808,7 @@ function MoreTab({ st, call, setSheet }: any) {
       <button className="btn gray" onClick={() => api("/notifications").then(n =>
         setSheet(<><h3>Уведомления</h3>{n.length ? n.map((x: any) =>
           <div className="li" key={x.id}><div className="g">{x.text}<span className="mut">{x.created_at}</span></div></div>)
-          : <p className="mut">Пусто</p>}</>))}>Уведомления {st.notificationCount>0 && <span className="bd">● {st.notificationCount}</span>}</button>
+          : <p className="mut">Пусто</p>}<button className="btn" onClick={()=>api("/notifications/read").then(()=>load())}>Отметить прочитанными</button></>))}>Уведомления {st.notificationCount>0 && <span className="bd">● {st.notificationCount}</span>}</button>
     </div>}
   </>;
 }

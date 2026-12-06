@@ -253,8 +253,11 @@ export default {
         }
         case "/api/admin/fighter/add": {
           need(admin);
-          await db.prepare("INSERT INTO fighters (name,div,rank,img,record,unranked) VALUES (?,?,999,?,?,1)")
-            .bind(body.name, body.div, body.img || "", body.record || "0-0-0").run();
+          const cat=await db.prepare("SELECT key FROM weight_categories WHERE key=?").bind(body.div).first();
+          if (!cat || !String(body.name||"").trim()) return bad("Укажите имя и корректную весовую категорию");
+          await db.prepare("INSERT INTO fighters (name,div,rank,img,record,unranked,strike,defence,grap,stam,status) VALUES (?,?,999,?,?,1,?,?,?,?,?)")
+            .bind(String(body.name).trim(), body.div, body.img || "", body.record || "0-0-0",
+              Number(body.strike)||60,Number(body.defence)||60,Number(body.grap)||60,Number(body.stam)||60,String(body.status||"Проспект")).run();
           return json({ ok: true });
         }
 
@@ -307,7 +310,7 @@ export default {
           for (const k of ["odds_a","odds_b"]) if (body[k]!==undefined && (!Number.isFinite(Number(String(body[k]).replace(",", ".")))||Number(String(body[k]).replace(",", "."))<1.01||Number(String(body[k]).replace(",", "."))>5)) return bad("Коэффициент должен быть от 1.01 до 5.00");
           if (body.purse!==undefined && (!Number.isSafeInteger(Number(body.purse))||Number(body.purse)<0||Number(body.purse)>100000000)) return bad("Некорректный гонорар");
           await db.prepare(`UPDATE bouts SET ${fields.map((k,i)=>k+"=?"+(i+1)).join(",")} WHERE id=?${fields.length+1}`)
-            .bind(...fields.map(k=>body[k]),body.id).run();
+            .bind(...fields.map(k=>(k==="odds_a"||k==="odds_b")?Number(String(body[k]).replace(",", ".")):body[k]),body.id).run();
           return json({ok:true});
         }
 

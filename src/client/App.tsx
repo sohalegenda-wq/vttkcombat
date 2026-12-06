@@ -865,6 +865,16 @@ function AdminFighterProfile({fighter,st,call,setSheet}:any) {
     {fighter.bmf_champion ? <p className="ok">Чемпион BMF</p> : null}
     {st.admin && <button className="btn" onClick={()=>setSheet(<FighterEditor st={st} call={call} initialId={fighter.id}/>) }>Изменить профиль</button>}
     <h4>История боёв</h4>
+    {st.admin && <button className="btn sec" onClick={()=>setSheet(
+      <><h3>Добавить бой в историю</h3>
+        <label>Соперник</label><input id={"newOpp"+fighter.id}/>
+        <label>Итог</label><select id={"newRes"+fighter.id}><option>Победа</option><option>Поражение</option><option>Ничья</option></select>
+        <label>Способ</label><select id={"newMet"+fighter.id}>{["TKO","KO","SUB","DEC","SQ","DRAW"].map(v=><option key={v}>{v}</option>)}</select>
+        <label>Раунд</label><input id={"newRound"+fighter.id}/>
+        <label>Время</label><input id={"newTime"+fighter.id}/>
+        <button className="btn" onClick={()=>call("/admin/history/add",{id:fighter.id,opponent:(document.getElementById("newOpp"+fighter.id) as HTMLInputElement).value,result:(document.getElementById("newRes"+fighter.id) as HTMLSelectElement).value,method:(document.getElementById("newMet"+fighter.id) as HTMLSelectElement).value,round:(document.getElementById("newRound"+fighter.id) as HTMLInputElement).value,time:(document.getElementById("newTime"+fighter.id) as HTMLInputElement).value})}>Добавить</button>
+      </>
+    )}>Добавить бой</button>}
     {history.length ? history.map((x:any)=><div className="li" key={x.id}><div className="g"><b>{x.opponent}</b><span className="mut">{result(x)} · {x.method} · {x.round}R {x.time}</span></div>
       {st.admin && <div className="row"><button className="btn sec" onClick={()=>setSheet(
         <><h3>Изменить запись</h3>

@@ -161,7 +161,16 @@ export default function App() {
                     {x.win === 1 ? "Победа" : x.win === 0 ? "Поражение" : "Ничья"}
                   </td>
                   <td>{x.method}</td><td>{x.round}R {x.time}</td>
-                  {st.admin && <td><button className="btn gray" onClick={() => call("/admin/history/delete", { id: x.id })}>Удалить</button></td>}
+                  {st.admin && <td><div className="row"><button className="btn sec" onClick={() => setSheet(
+                    <><h3>Изменить запись</h3>
+                      <label>Соперник</label><input id={"ho"+x.id} defaultValue={x.opponent}/>
+                      <label>Итог</label><select id={"hr"+x.id} defaultValue={x.win===1?"Победа":x.win===0?"Поражение":"Ничья"}><option>Победа</option><option>Поражение</option><option>Ничья</option></select>
+                      <label>Способ</label><select id={"hm"+x.id} defaultValue={x.method}>{["TKO","KO","SUB","DEC","SQ","DRAW"].map(v=><option key={v}>{v}</option>)}</select>
+                      <label>Раунд</label><input id={"hround"+x.id} defaultValue={x.round}/>
+                      <label>Время</label><input id={"htime"+x.id} defaultValue={x.time}/>
+                      <button className="btn" onClick={()=>call("/admin/history/update",{id:x.id,opponent:(document.getElementById("ho"+x.id) as HTMLInputElement).value,result:(document.getElementById("hr"+x.id) as HTMLSelectElement).value,method:(document.getElementById("hm"+x.id) as HTMLSelectElement).value,round:(document.getElementById("hround"+x.id) as HTMLInputElement).value,time:(document.getElementById("htime"+x.id) as HTMLInputElement).value})}>Сохранить</button>
+                    </>
+                  )}>Изменить</button><button className="btn gray" onClick={() => call("/admin/history/delete", { id: x.id })}>Удалить</button></div></td>}
                 </tr>)}</tbody></table> : <p className="mut">Пусто</p>}
               {st.admin && <button className="btn" onClick={() => setSheet(
                 <>

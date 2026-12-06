@@ -464,8 +464,8 @@ function CardTab({ st, call, setSheet, byId }: any) {
       <label>Боец 2</label><select id="b">{st.fighters.map((f: any) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
       <label>Значимость</label><select id="imp">
         <option>Прелим</option><option>Мейн-кард</option><option>Со-главный бой</option><option>Главный бой</option></select>
-      <label>Коэффициент бойца 1</label><input id="oddsA" type="number" min="1.01" max="5" step="0.01" defaultValue="1.50" />
-       <label>Коэффициент бойца 2</label><input id="oddsB" type="number" min="1.01" max="5" step="0.01" defaultValue="1.50" />
+      <label>Коэффициент бойца 1</label><input id="oddsA" type="text" inputMode="decimal" defaultValue="1.50" />
+       <label>Коэффициент бойца 2</label><input id="oddsB" type="text" inputMode="decimal" defaultValue="1.50" />
        <label>Гонорар боя</label><input id="boutPurse" type="number" min="0" defaultValue="20000"/>
        <label>Тип</label><select id="ttl"><option value="0">Обычный бой</option><option value="1">Титульный бой</option></select>
       <label>Название турнира</label><input id="tn" placeholder="VTTK 1" />

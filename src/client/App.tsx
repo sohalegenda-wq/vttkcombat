@@ -240,6 +240,7 @@ export default function App() {
     ),
 
     card: <CardTab st={st} call={call} setSheet={setSheet} byId={byId} />,
+    camp: <WeightCampTab st={st} my={my} load={load} />,
 
     fighters: (
       <div className="card">
@@ -713,7 +714,6 @@ function MoreTab({ st, call, setSheet }: any) {
       )}>Топ мажоры</button>
     </div>
 
-    <WeightCampTab st={st} my={my} load={load} />
 
     <button className="btn sec" onClick={() => setSheet(
       <><h3>Лазарет</h3><p className="mut">Тут все травмированные. Если ты здесь, можешь заплатить за травму.</p>

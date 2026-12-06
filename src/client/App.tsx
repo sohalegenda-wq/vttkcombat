@@ -272,7 +272,7 @@ export default function App() {
       <Header st={st} my={my} />
       <div className="wrap">{screens[tab]}</div>
       <nav>
-        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["training", "Тренировка"], ["fighters", "Бойцы"], ["more", "Ещё"]]
+        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["camp", "Весогонка"], ["training", "Тренировка"], ["fighters", "Бойцы"], ["more", "Ещё"]]
           .map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}
       </nav>
 

@@ -514,8 +514,9 @@ function CardTab({ st, call, setSheet, byId }: any) {
             {!b.winner_id && !b.method && !b.cancelled && my && !requestForBout(b) && <div style={{marginTop:10,padding:10,borderRadius:12,background:"#edf3ff"}}>
               <b style={{fontSize:13}}>Заявка на прогноз</b>
               <p className="mut">Выбери бойца и укажи сумму виртуальных единиц. Заявка не списывает баланс и не создаёт выплат.</p>
-              <div className="row">{[A,B].filter((f:any)=>f.id!==my.id).map((f:any)=><button key={f.id} className="btn sec" onClick={()=>requestPrediction(b,f)}>Выбрать {f.name}</button>)}</div>
-              {A.id===my.id || B.id===my.id ? <p className="mut">На собственный бой заявку отправить нельзя.</p> : null}
+              {A.id===my.id || B.id===my.id
+                ? <p className="mut">На собственный бой заявку отправить нельзя.</p>
+                : <div className="row">{[A,B].map((f:any)=><button key={f.id} className="btn sec" onClick={()=>requestPrediction(b,f)}>Выбрать {f.name}</button>)}</div>}
             </div>}
             {requestForBout(b) && <p className="mut" style={{marginTop:8}}>Ваша заявка: {byId(requestForBout(b).picked_fighter_id)?.name} · {money(requestForBout(b).amount)} · статус: {requestForBout(b).status === "approved" ? "принята администратором" : requestForBout(b).status === "rejected" ? "отклонена" : "ожидает решения"}</p>}
             <div className="row">

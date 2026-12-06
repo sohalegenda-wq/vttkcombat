@@ -527,7 +527,7 @@ function CardTab({ st, call, setSheet, byId }: any) {
                {!b.weighin_a && <button className="btn gray" onClick={()=>call("/admin/weighin/approve",{bout_id:b.id,fighter_id:A.id})}>Подтвердить вес: {A.name}</button>}
                {!b.weighin_b && <button className="btn gray" onClick={()=>call("/admin/weighin/approve",{bout_id:b.id,fighter_id:B.id})}>Подтвердить вес: {B.name}</button>}
              </div>}
-             {(b.weighin_a==="3kg"||b.weighin_b==="3kg") && <p className="bd">Перевес 3 кг. Администратор может отменить бой.</p>}
+             {(b.weighin_a==="3kg"||b.weighin_b==="3kg"||b.weighin_status==="poor") && <p className="bd">Перевес 3 кг. Администратор может отменить бой.</p>}
              {(b.weighin_a==="1.5kg"||b.weighin_b==="1.5kg") && <p className="mut">Перевес 1,5 кг: 30% виртуального гонорара будет передано сопернику после результата.</p>}
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
               {[A, B].map((f: any, i) => (
@@ -622,10 +622,10 @@ function WeightCampTab({st,my,load}:any) {
       catch(e:any){setMessage(e.message);setRunning(false);}
     } else setStage(stage+1);
   };
-  const saved=st.campPlan?.bout_id===st.myBout?.id ? st.campPlan : null;
+  const saved=st.campPlan && (!st.myBout || st.campPlan.bout_id===st.myBout.id) ? st.campPlan : null;
   const savedResult=saved?.result ? JSON.parse(saved.result) : null;
   if(!my) return <div className="card"><h3>Весогонка</h3><p className="mut">Сначала выбери бойца.</p></div>;
-  if(!st.myBout) return <div className="card"><h3>Весогонка</h3><p className="mut">Раздел откроется после назначения боя.</p></div>;
+  if(!st.myBout && saved?.status!=="completed") return <div className="card"><h3>Весогонка</h3><p className="mut">Раздел откроется после назначения боя.</p></div>;
   return <div className="card">
     <h3>Весогонка</h3>
     <p className="mut">Игровая симуляция подготовки. Выборы не являются рекомендациями по реальному снижению веса.</p>

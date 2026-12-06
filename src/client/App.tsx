@@ -820,7 +820,7 @@ function FighterEditor({ st, call, initialId }: any) {
     </select></label>
     {field("Имя", "name")}
     <label>Дивизион<select value={value("div")} onChange={e => setV((s: any) => ({...s,div:e.target.value}))}>
-      <option value="light">Лёгкий</option><option value="middle">Средний</option><option value="heavy">Тяжёлый</option>
+      {(st.categories||[{key:"light",title:"Лёгкий вес"},{key:"middle",title:"Средний вес"},{key:"heavy",title:"Тяжёлый вес"}]).map((x:any)=><option key={x.key} value={x.key}>{x.title}</option>)}
     </select></label>
     {field("Фото (URL)", "img")}
     {field("Рекорд", "record")}

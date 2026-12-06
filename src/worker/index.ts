@@ -246,9 +246,18 @@ export default {
           const id=Number(body.id), action=String(body.action||"");
           const row=await db.prepare("SELECT * FROM fighter_take_requests WHERE id=? AND status='pending'").bind(id).first<any>();
           if(!row||!["accept","reject"].includes(action)) return bad("Заявка не найдена");
+          const u=await db.prepare("SELECT tg_id,fighter_id FROM users WHERE username=?").bind(row.username).first<any>();
+          if(action==="accept" && u?.fighter_id) {
+            await db.batch([
+              db.prepare("UPDATE fighters SET owner=NULL,record='0-0-0',balance=10000,status='Проспект',champion=0,bmf_champion=0,boost=NULL,rank=999,unranked=1 WHERE id=?").bind(u.fighter_id),
+              db.prepare("UPDATE users SET fighter_id=NULL WHERE username=?").bind(row.username),
+              db.prepare("DELETE FROM history WHERE fighter_id=?").bind(u.fighter_id),
+              db.prepare("DELETE FROM items WHERE fighter_id=?").bind(u.fighter_id),
+              db.prepare("UPDATE prediction_points SET points=20,earned=0 WHERE fighter_id=?").bind(u.fighter_id)
+            ]);
+          }
           await db.prepare("UPDATE fighter_take_requests SET status=? WHERE id=?").bind(action==="accept"?"accepted":"rejected",id).run();
-          const u=await db.prepare("SELECT tg_id FROM users WHERE username=?").bind(row.username).first<any>();
-          if(u?.tg_id) await tg(env,"sendMessage",{chat_id:u.tg_id,text:action==="accept"?"Заявка на нового бойца принята. Администратор добавит бойца в раздел «Вне рейтинга».":"Заявка на нового бойца отклонена."});
+          if(u?.tg_id) await tg(env,"sendMessage",{chat_id:u.tg_id,text:action==="accept"?"Заявка на нового бойца принята. Теперь выбери бойца из ростера. Администратор при необходимости добавит его во «Вне рейтинга».":"Заявка на нового бойца отклонена."});
           return json({ok:true});
         }
         case "/api/admin/fighter/add": {

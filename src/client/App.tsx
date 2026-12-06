@@ -427,15 +427,10 @@ function CardTab({ st, call, setSheet, byId }: any) {
   const requestForBout = (bout: any) => myRequests.find((r: any) => r.bout_id === bout.id);
   const requestPrediction = (bout: any, fighter: any) => setSheet(
     <>
-      <h3>Заявка на прогноз</h3>
-      <p className="mut">Выбранный боец: <b>{fighter.name}</b></p>
-      <p className="mut">Текущий баланс: {money(my.balance)}. Укажи сумму, которую хочешь заявить. Заявка только фиксирует сумму для администратора: баланс автоматически не списывается и выплата не начисляется.</p>
-      <label>Сумма виртуальных единиц</label>
-      <input id={"predictionAmount"+bout.id} type="number" min="1" max={my.balance} inputMode="numeric" placeholder="Например, 1000" />
-      <button className="btn" onClick={() => call("/prediction/request", {
-        bout_id: bout.id, picked_fighter_id: fighter.id,
-        amount: Number((document.getElementById("predictionAmount"+bout.id) as HTMLInputElement).value)
-      })}>Отправить заявку</button>
+      <h3>Подтвердить прогноз</h3>
+      <p className="mut">Твой выбор: <b>{fighter.name}</b></p>
+      <p className="mut">Прогноз бесплатный. За правильный ответ начисляется 1 очко в рейтинг. Очки не теряются при ошибке.</p>
+      <button className="btn" onClick={() => call("/prediction/add", { bout_id: bout.id, picked_fighter_id: fighter.id })}>Подтвердить прогноз</button>
     </>
   );
 
@@ -515,14 +510,15 @@ function CardTab({ st, call, setSheet, byId }: any) {
                 </React.Fragment>
               ))}
             </div>
-            {!b.winner_id && !b.method && !b.cancelled && my && !requestForBout(b) && <div style={{marginTop:10,padding:10,borderRadius:12,background:"#edf3ff"}}>
-              <b style={{fontSize:13}}>Заявка на прогноз</b>
-              <p className="mut">Выбери бойца и укажи сумму виртуальных единиц. Заявка не списывает баланс и не создаёт выплат.</p>
+            {!b.winner_id && !b.method && !b.cancelled && my && <div style={{marginTop:10,padding:10,borderRadius:12,background:"#edf3ff"}}>
+              <b style={{fontSize:13}}>Прогноз на бой</b>
+              <p className="mut">Бесплатный прогноз. Правильный ответ приносит 1 очко в рейтинг.</p>
               {A.id===my.id || B.id===my.id
-                ? <p className="mut">На собственный бой заявку отправить нельзя.</p>
-                : <div className="row">{[A,B].map((f:any)=><button key={f.id} className="btn sec" onClick={()=>requestPrediction(b,f)}>Выбрать {f.name}</button>)}</div>}
+                ? <p className="mut">На собственный бой прогноз недоступен.</p>
+                : myPredictions.some((p:any)=>p.bout_id===b.id)
+                  ? <p className="ok">Ваш прогноз: {byId(myPredictions.find((p:any)=>p.bout_id===b.id).picked_fighter_id)?.name}</p>
+                  : <div className="row">{[A,B].map((f:any)=><button key={f.id} className="btn sec" onClick={()=>requestPrediction(b,f)}>Выбрать {f.name}</button>)}</div>}
             </div>}
-            {requestForBout(b) && <p className="mut" style={{marginTop:8}}>Ваша заявка: {byId(requestForBout(b).picked_fighter_id)?.name} · {money(requestForBout(b).amount)} · статус: {requestForBout(b).status === "approved" ? "принята администратором" : requestForBout(b).status === "rejected" ? "отклонена" : "ожидает решения"}</p>}
             <div className="row">
               {st.admin && <>
                 {!b.winner_id && <button className="btn gray" onClick={() => result(b)}>Итог</button>}

@@ -764,7 +764,7 @@ function MoreTab({ st, call, setSheet }: any) {
       <><h3>Лазарет</h3><p className="mut">Тут все травмированные. Если ты здесь, можешь заплатить за травму.</p>
         {injured.length ? injured.map((f: any) => (
           <div className="li" key={f.id}><img src={f.img} />
-            <div className="g"><b>{f.name}</b><span className="mut">{f.inj_type} · {f.inj_sev} · пропуск {f.inj_miss} турниров${f.inj_automatic ? ' · автоматический срок' : ''}</span></div>
+            <div className="g"><b>{f.name}</b><span className="mut">{f.inj_type} · {f.inj_sev} · пропуск {f.inj_miss} турниров{f.inj_automatic ? " · автоматический срок" : ""}</span></div>
             {my?.id === f.id && !f.inj_automatic && <button className="btn sec" style={{ width: "auto", padding: "8px 10px", margin: 0 }}
               onClick={() => call("/injury/heal")}>{money(f.inj_price)}</button>}
             {st.admin && <button className="btn gray" style={{ width: "auto", padding: "8px 10px", margin: 0 }}

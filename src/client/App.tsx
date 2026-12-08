@@ -487,10 +487,20 @@ function CardTab({ st, call, setSheet, byId }: any) {
       <label>Способ</label><select id="m">{["TKO", "KO", "SUB", "DEC", "SQ", "DRAW"].map(x => <option key={x}>{x}</option>)}</select>
       <label>Раунд</label><select id="r">{["1", "2", "3", "4", "5", "Решение"].map(x => <option key={x}>{x}</option>)}</select>
       <label>Время</label><input id="t" defaultValue="0.29" />
+      <label>Кто получил травму?</label>
+      <select id="injured">
+        <option value="">Никто</option>
+        <option value={b.a_id}>{byId(b.a_id).name}</option>
+        <option value={b.b_id}>{byId(b.b_id).name}</option>
+      </select>
+      <label>Сколько турниров пропустит?</label>
+      <input id="injuryMiss" type="number" min="1" max="20" defaultValue="1" />
+      <p className="mut">Если травмы нет, оставь «Никто». Срок будет уменьшаться при очистке карда.</p>
       <div className="row">
         <button className="btn" onClick={() => {
           const v = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
-          call("/bout/result", { id: b.id, winner: +v("w"), method: v("m"), round: v("r"), time: v("t") });
+          call("/bout/result", { id: b.id, winner: +v("w"), method: v("m"), round: v("r"), time: v("t"),
+            injured_fighter_id: v("injured") ? Number(v("injured")) : null, injury_miss: Number(v("injuryMiss")) });
         }}>Принять</button>
         <button className="btn gray" onClick={() => setSheet(null)}>Отказать</button>
       </div>
@@ -754,8 +764,8 @@ function MoreTab({ st, call, setSheet }: any) {
       <><h3>Лазарет</h3><p className="mut">Тут все травмированные. Если ты здесь, можешь заплатить за травму.</p>
         {injured.length ? injured.map((f: any) => (
           <div className="li" key={f.id}><img src={f.img} />
-            <div className="g"><b>{f.name}</b><span className="mut">{f.inj_type} · {f.inj_sev} · пропуск {f.inj_miss}</span></div>
-            {my?.id === f.id && <button className="btn sec" style={{ width: "auto", padding: "8px 10px", margin: 0 }}
+            <div className="g"><b>{f.name}</b><span className="mut">{f.inj_type} · {f.inj_sev} · пропуск {f.inj_miss} турниров${f.inj_automatic ? ' · автоматический срок' : ''}</span></div>
+            {my?.id === f.id && !f.inj_automatic && <button className="btn sec" style={{ width: "auto", padding: "8px 10px", margin: 0 }}
               onClick={() => call("/injury/heal")}>{money(f.inj_price)}</button>}
             {st.admin && <button className="btn gray" style={{ width: "auto", padding: "8px 10px", margin: 0 }}
               onClick={() => call("/injury/heal", { id: f.id })}>Удалить</button>}

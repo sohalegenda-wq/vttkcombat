@@ -51,7 +51,7 @@ export default {
       await db.prepare("CREATE TABLE IF NOT EXISTS fighter_take_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, fighter_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS category_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, fighter_id INTEGER NOT NULL, from_div TEXT NOT NULL, to_div TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS fighter_camp_plans (fighter_id INTEGER PRIMARY KEY, bout_id INTEGER NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planned', result TEXT, created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')))").run();
-      for (const sql of ["ALTER TABLE bouts ADD COLUMN odds_a REAL NOT NULL DEFAULT 1.50","ALTER TABLE bouts ADD COLUMN odds_b REAL NOT NULL DEFAULT 1.50","ALTER TABLE bouts ADD COLUMN weighin_status TEXT","ALTER TABLE bouts ADD COLUMN weighin_a TEXT","ALTER TABLE bouts ADD COLUMN weighin_b TEXT","ALTER TABLE bouts ADD COLUMN purse INTEGER NOT NULL DEFAULT 20000","ALTER TABLE fighters ADD COLUMN bmf_champion INTEGER NOT NULL DEFAULT 0","ALTER TABLE fighter_camp_plans ADD COLUMN progress TEXT"]) { try { await db.prepare(sql).run(); } catch {} }
+      for (const sql of ["ALTER TABLE bouts ADD COLUMN odds_a REAL NOT NULL DEFAULT 1.50","ALTER TABLE bouts ADD COLUMN odds_b REAL NOT NULL DEFAULT 1.50","ALTER TABLE bouts ADD COLUMN weighin_status TEXT","ALTER TABLE bouts ADD COLUMN weighin_a TEXT","ALTER TABLE bouts ADD COLUMN weighin_b TEXT","ALTER TABLE bouts ADD COLUMN purse INTEGER NOT NULL DEFAULT 20000","ALTER TABLE fighters ADD COLUMN bmf_champion INTEGER NOT NULL DEFAULT 0","ALTER TABLE fighter_camp_plans ADD COLUMN progress TEXT","ALTER TABLE injuries ADD COLUMN automatic INTEGER NOT NULL DEFAULT 0"]) { try { await db.prepare(sql).run(); } catch {} }
       await db.prepare("CREATE TABLE IF NOT EXISTS training_sessions (fighter_id INTEGER PRIMARY KEY, bout_id INTEGER NOT NULL, skill TEXT NOT NULL, attempts INTEGER DEFAULT 0, failures INTEGER DEFAULT 0, completed INTEGER DEFAULT 0, tries INTEGER DEFAULT 0, updated_at TEXT DEFAULT (datetime('now')))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS fight_predictions (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, bout_id INTEGER NOT NULL, bettor_fighter_id INTEGER NOT NULL, picked_fighter_id INTEGER NOT NULL, awarded INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')), UNIQUE(username,bout_id))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS prediction_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, bout_id INTEGER NOT NULL, picked_fighter_id INTEGER NOT NULL, amount INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')), UNIQUE(username,bout_id))").run();
@@ -74,7 +74,7 @@ export default {
           const user = await db.prepare("SELECT * FROM users WHERE username=?").bind(me.username).first();
           const bonus = await dailyBonus(env, user);
           const fighters = (await db.prepare(
-            "SELECT f.*, i.type AS inj_type, i.severity AS inj_sev, i.miss AS inj_miss, i.price AS inj_price " +
+            "SELECT f.*, i.type AS inj_type, i.severity AS inj_sev, i.miss AS inj_miss, i.price AS inj_price, i.automatic AS inj_automatic " +
             "FROM fighters f LEFT JOIN injuries i ON i.fighter_id=f.id ORDER BY f.div, f.rank"
           ).all()).results;
           const bouts = (await db.prepare("SELECT * FROM bouts ORDER BY page, id").all()).results;
@@ -309,7 +309,21 @@ export default {
         }
 
         case "/api/bout/delete": { need(admin); await db.prepare("DELETE FROM bouts WHERE id=?").bind(body.id).run(); return json({ ok: true }); }
-        case "/api/bout/clear":  { need(admin); await db.prepare("DELETE FROM bouts WHERE page=?").bind(body.page || 0).run(); return json({ ok: true }); }
+        case "/api/bout/clear": {
+          need(admin);
+          const page=Number(body.page)||0;
+          const card=await db.prepare("SELECT COUNT(*) AS n FROM bouts WHERE page=?").bind(page).first<any>();
+          if (!Number(card?.n)) return bad("Этот кард уже пуст. Сроки в лазарете не изменены.");
+          const automaticInjuries=(await db.prepare("SELECT fighter_id,miss FROM injuries WHERE automatic=1 AND miss>0").all()).results as any[];
+          const injuryOps:any[]=[];
+          for (const injury of automaticInjuries) {
+            if (Number(injury.miss)<=1) injuryOps.push(db.prepare("DELETE FROM injuries WHERE fighter_id=? AND automatic=1").bind(injury.fighter_id));
+            else injuryOps.push(db.prepare("UPDATE injuries SET miss=miss-1 WHERE fighter_id=? AND automatic=1 AND miss=?").bind(injury.fighter_id,injury.miss));
+          }
+          injuryOps.push(db.prepare("DELETE FROM bouts WHERE page=?").bind(page));
+          await db.batch(injuryOps);
+          return json({ ok:true, injuries_updated:automaticInjuries.length });
+        }
         case "/api/bout/cancel": {
           need(admin);
           await db.prepare("UPDATE bouts SET cancelled=1 WHERE id=?").bind(body.id).run();
@@ -386,6 +400,10 @@ export default {
           const W = await db.prepare("SELECT * FROM fighters WHERE id=?").bind(isDraw?b.a_id:body.winner).first<any>();
           const L = await db.prepare("SELECT * FROM fighters WHERE id=?").bind(isDraw?b.b_id:loserId).first<any>();
           if (!W || !L) return bad("Участники боя не найдены");
+          const injuredId=body.injured_fighter_id===null || body.injured_fighter_id===undefined || body.injured_fighter_id==="" ? null : Number(body.injured_fighter_id);
+          const injuryMiss=Number(body.injury_miss);
+          if (injuredId!==null && (![b.a_id,b.b_id].includes(injuredId) || !Number.isInteger(injuryMiss) || injuryMiss<1 || injuryMiss>20))
+            return bad("Выберите участника боя и укажите пропуск от 1 до 20 турниров");
           const inc = (rec: string, idx: number) => {
             const p = rec.split("-").map(Number); p[idx]++; return p.join("-");
           };
@@ -414,6 +432,13 @@ export default {
                 .bind(L.id, W.name, body.method, body.round, body.time)
             ])
           ];
+          if (injuredId!==null) {
+            const severity=injuryMiss===1?"light":injuryMiss===2?"medium":"heavy";
+            ops.push(db.prepare(
+              "INSERT INTO injuries (fighter_id,type,severity,miss,price,automatic) VALUES (?,? ,?,?,0,1) " +
+              "ON CONFLICT(fighter_id) DO UPDATE SET type=excluded.type,severity=excluded.severity,miss=excluded.miss,price=0,automatic=1"
+            ).bind(injuredId,"Травма после боя",severity,injuryMiss));
+          }
           const restoreW=restore(W), restoreL=restore(L);
           if (restoreW) ops.push(restoreW); if (restoreL) ops.push(restoreL);
           if (!isDraw && W.div===L.div && !W.champion && !L.champion && Number(W.rank)>Number(L.rank)) {
@@ -762,6 +787,7 @@ export default {
           const inj = await db.prepare("SELECT * FROM injuries WHERE fighter_id=?").bind(target).first<any>();
           if (!inj) return bad("Нет травмы");
           if (!admin) {
+            if (inj.automatic) return bad("Эту травму можно снять только после автоматического срока пропуска турниров");
             if (f.balance < inj.price) return bad("Недоступно: недостаточно средств");
             await db.prepare("UPDATE fighters SET balance=balance-? WHERE id=?").bind(inj.price, f.id).run();
           }

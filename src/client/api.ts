@@ -13,8 +13,15 @@ export async function api(path: string, body?: unknown) {
     },
     body: body ? JSON.stringify(body) : undefined
   });
-  const data = await res.json();
-  if (!res.ok) throw new Error((data as any).error || "Ошибка");
+  const raw = await res.text();
+  let data: any;
+  try {
+    data = raw ? JSON.parse(raw) : {};
+  } catch {
+    const preview = raw.replace(/\\s+/g, " ").slice(0, 140);
+    throw new Error(`API ${path}: сервер вернул не JSON (HTTP ${res.status}). Ответ: ${preview || "пусто"}`);
+  }
+  if (!res.ok) throw new Error(data?.error || `Ошибка HTTP ${res.status}`);
   return data as any;
 }
 

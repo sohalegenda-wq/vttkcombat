@@ -941,13 +941,13 @@ function RoleManager({ st, call }: any) {
   const [loading, setLoading] = useState(true);
   const refresh = () => api("/admin/roles", { action: "list" }).then(setRows).catch(() => setRows([])).finally(() => setLoading(false));
   useEffect(() => { refresh(); }, []);
-  const roles: Record<string,string> = { owner:"Владелец", chief_admin:"Главный администратор", admin:"Администратор", moderator:"Модератор" };
+  const roles: Record<string,string> = { owner:"Владелец", chief_admin:"Главный владелец", admin:"Администратор", moderator:"Модератор" };
   return <>
     <h3>Управление ролями</h3>
     <p className="mut">Назначайте доступ по Telegram username без символа @. Владелец защищён от изменения и снятия роли.</p>
     <label>Telegram username<input value={username} onChange={e => setUsername(e.target.value.replace(/^@/,""))} placeholder="username" /></label>
     <label>Роль<select value={role} onChange={e => setRole(e.target.value)}>
-      {st.role === "owner" && <option value="chief_admin">Главный администратор</option>}
+      {st.role === "owner" && <option value="chief_admin">Главный владелец</option>}
       {(st.role === "owner" || st.role === "chief_admin") && <option value="admin">Администратор</option>}
       <option value="moderator">Модератор</option>
     </select></label>

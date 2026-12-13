@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api, connectWs, money, tgUser } from "./api";
 import Fight from "./Fight";
+import { BroadcastsTab, StatisticsTab } from "./Broadcasts";
 
 const DIV: Record<string, string> = { light: "Лёгкий вес", middle: "Средний вес", heavy: "Тяжёлый вес" };
 const SHOP: Record<string, [string, number][]> = {
@@ -241,6 +242,8 @@ export default function App() {
 
     card: <CardTab st={st} call={call} setSheet={setSheet} byId={byId} />,
     camp: <WeightCampTab st={st} my={my} load={load} />,
+    broadcasts: <BroadcastsTab st={st} call={call} setSheet={setSheet} load={load} />,
+    stats: <StatisticsTab st={st} call={call} setSheet={setSheet} />,
 
     fighters: (
       <div className="card">
@@ -272,7 +275,7 @@ export default function App() {
       <Header st={st} my={my} />
       <div className="wrap">{screens[tab]}</div>
       <nav>
-        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["camp", "Весогонка"], ["training", "Тренировка"], ["fighters", "Бойцы"], ["more", "Ещё"]]
+        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["broadcasts", "Трансляции"], ["stats", "Статистика"], ["camp", "Весогонка"], ["training", "Тренировка"], ["fighters", "Бойцы"], ["more", "Ещё"]]
           .map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}
       </nav>
 

@@ -101,7 +101,7 @@ export function BroadcastsTab({ st, call, setSheet }: any) {
         {live&&<>
           <div className="row">
             <button className="btn sec" onClick={()=>call("/broadcast/timer",{id:item.id,action:active?.timer_running?"pause":"resume"})}>{active?.timer_running?"Остановить таймер":"Запустить таймер"}</button>
-            <button className="btn sec" onClick={()=>setExpanded(expanded===item.id?null:item.id)}>{expanded===item.id?"Скрыть ленту":"Лента поединка"}</button>
+            
           </div>
           {st.admin&&<div style={{marginTop:12}}>
             <label>Действие раунда {active?.round_number||1}</label>
@@ -113,7 +113,7 @@ export function BroadcastsTab({ st, call, setSheet }: any) {
         </>}
         {(live||done)&&rs.length>0&&<div style={{marginTop:14}}>
           <div className="sub">{rs.map((r:any)=><button key={r.id} className={selected===r.round_number?"on":""} onClick={()=>setRoundView((s:any)=>({...s,[item.id]:r.round_number}))}>{r.round_number} раунд</button>)}</div>
-          {expanded===item.id||done?<div className="card" style={{margin:"8px 0",maxHeight:260,overflow:"auto"}}>
+          {live||done?<div className="card" style={{margin:"8px 0",maxHeight:260,overflow:"auto"}}>
             <b>{selected} раунд</b>
             {feed.length?feed.map((ev:any)=><div className="li" key={ev.id}><b style={{fontVariantNumeric:"tabular-nums",minWidth:48}}>{clock(ev.elapsed_seconds)}</b><div className="g">{ev.description}</div></div>):<p className="mut">Действий пока нет.</p>}
             <div ref={feedEnd}/>

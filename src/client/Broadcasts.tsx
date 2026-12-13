@@ -7,7 +7,7 @@ const clock = (seconds: number) => {
   return String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
 };
 const elapsed = (round: any, now: number) => Number(round?.elapsed_seconds || 0) +
-  (round?.timer_running && round?.timer_started_at ? Math.max(0, Math.floor((now - Date.parse(round.timer_started_at)) / 1000)) : 0);
+  (round?.timer_running && round?.timer_started_at ? Math.max(0, Math.floor((now - Date.parse(round.timer_started_at.replace(" ", "T") + "Z")) / 1000)) : 0);
 
 export function BroadcastsTab({ st, call, setSheet }: any) {
   const [now, setNow] = useState(Date.now());
@@ -93,7 +93,7 @@ export function BroadcastsTab({ st, call, setSheet }: any) {
         <button className="btn sec" onClick={()=>setSheet(<><h3>Подробнее о бойцах</h3><button className="btn sec" onClick={()=>fighterInfo(a)}>Профиль: {a.name}</button><button className="btn sec" onClick={()=>fighterInfo(c)}>Профиль: {c.name}</button></>)}>Подробнее о бойцах</button>
         {st.admin&&!live&&!done&&<>
           <div className="row">
-            <button className="btn sec" onClick={()=>setSheet(<><h3>Изменить запланированный бой</h3><label>Дата и время</label><input id={"editBroadcastDate"+item.id} type="datetime-local" defaultValue={new Date(item.scheduled_at).toISOString().slice(0,16)}/><label>Раунды</label><select id={"editBroadcastRounds"+item.id} defaultValue={item.rounds}><option value="3">3</option><option value="5">5</option></select><button className="btn" onClick={()=>{const d=(document.getElementById("editBroadcastDate"+item.id) as HTMLInputElement).value;call("/broadcast/update",{id:item.id,scheduled_at:new Date(d).toISOString(),rounds:Number((document.getElementById("editBroadcastRounds"+item.id) as HTMLSelectElement).value)});}}>Сохранить</button></>)}>Изменить время</button>
+            <button className="btn sec" onClick={()=>setSheet(<><h3>Изменить запланированный бой</h3><label>Дата и время</label><input id={"editBroadcastDate"+item.id} type="datetime-local" defaultValue={new Date(new Date(item.scheduled_at).getTime()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16)}/><label>Раунды</label><select id={"editBroadcastRounds"+item.id} defaultValue={item.rounds}><option value="3">3</option><option value="5">5</option></select><button className="btn" onClick={()=>{const d=(document.getElementById("editBroadcastDate"+item.id) as HTMLInputElement).value;call("/broadcast/update",{id:item.id,scheduled_at:new Date(d).toISOString(),rounds:Number((document.getElementById("editBroadcastRounds"+item.id) as HTMLSelectElement).value)});}}>Сохранить</button></>)}>Изменить время</button>
             <button className="btn" onClick={()=>call("/broadcast/start",{id:item.id})}>Начать бой</button>
           </div>
           <button className="btn gray" onClick={()=>setSheet(<><h3>Удалить публикацию?</h3><button className="btn red" onClick={()=>call("/broadcast/delete",{id:item.id})}>Удалить бой</button></>)}>Удалить бой</button>
@@ -154,7 +154,7 @@ export function StatisticsTab({ st, call, setSheet }: any) {
 }
 
 function StatsWizard({st,call}:any) {
-  const available=(st.broadcasts||[]).filter((b:any)=>(st.bouts||[]).some((x:any)=>Number(x.id)===Number(b.bout_id)));
+  const available=(st.broadcasts||[]).filter((b:any)=>b.status==="finished"&&(st.bouts||[]).some((x:any)=>Number(x.id)===Number(b.bout_id)));
   const [broadcastId,setBroadcastId]=useState(String(available[0]?.id||""));
   const [step,setStep]=useState(0);
   const [first,setFirst]=useState<any>(emptyStats());

@@ -58,6 +58,10 @@ export default {
       await db.prepare("CREATE TABLE IF NOT EXISTS p4p_ranking (position INTEGER PRIMARY KEY CHECK(position BETWEEN 1 AND 15), fighter_id INTEGER NOT NULL UNIQUE, created_by TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS admin_roles (username TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('owner','chief_admin','admin','moderator')), created_by TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, details TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
+      await db.prepare("CREATE TABLE IF NOT EXISTS broadcasts (id INTEGER PRIMARY KEY AUTOINCREMENT, bout_id INTEGER NOT NULL UNIQUE, scheduled_at TEXT NOT NULL, rounds INTEGER NOT NULL DEFAULT 3, is_title INTEGER NOT NULL DEFAULT 0, tournament TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'scheduled', created_by TEXT, started_at TEXT, finished_at TEXT, winner_id INTEGER, method TEXT, finish_round INTEGER, finish_minute TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
+      await db.prepare("CREATE TABLE IF NOT EXISTS broadcast_rounds (id INTEGER PRIMARY KEY AUTOINCREMENT, broadcast_id INTEGER NOT NULL, round_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'active', started_at TEXT, ended_at TEXT, elapsed_seconds INTEGER NOT NULL DEFAULT 0, timer_started_at TEXT, timer_running INTEGER NOT NULL DEFAULT 1, UNIQUE(broadcast_id,round_number))").run();
+      await db.prepare("CREATE TABLE IF NOT EXISTS broadcast_events (id INTEGER PRIMARY KEY AUTOINCREMENT, broadcast_id INTEGER NOT NULL, round_number INTEGER NOT NULL, elapsed_seconds INTEGER NOT NULL DEFAULT 0, description TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))").run();
+      await db.prepare("CREATE TABLE IF NOT EXISTS broadcast_stats (id INTEGER PRIMARY KEY AUTOINCREMENT, broadcast_id INTEGER NOT NULL, fighter_id INTEGER NOT NULL, strikes_success INTEGER NOT NULL DEFAULT 0, strikes_total INTEGER NOT NULL DEFAULT 0, sig_success INTEGER NOT NULL DEFAULT 0, sig_total INTEGER NOT NULL DEFAULT 0, control_seconds INTEGER NOT NULL DEFAULT 0, takedowns INTEGER NOT NULL DEFAULT 0, knockdowns INTEGER NOT NULL DEFAULT 0, submission_attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT (datetime('now')), UNIQUE(broadcast_id,fighter_id))").run();
       const configured = env.ADMINS.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
       if (configured.length) {
         await db.prepare("INSERT OR IGNORE INTO admin_roles (username,role,created_by) VALUES (?1,'owner','system')").bind(configured[0]).run();
@@ -106,11 +110,143 @@ export default {
             "JOIN fighters f ON f.id=u.fighter_id"
           ).all()).results;
           const camp = user?.fighter_id ? await db.prepare("SELECT * FROM fighter_camps WHERE fighter_id=? AND status!='closed' ORDER BY id DESC LIMIT 1").bind(user.fighter_id).first() : null;
-          return json({ me: me.username, admin, role, user, fighters, bouts, p4p, predictions, predictionRequests, adminPredictionRequests, settings, online, bonus, camp, predictionWallet, predictionLeaderboard, categories, myBout, campPlan, adminCategoryRequests, adminTakeRequests, notificationCount,
+          const broadcasts=(await db.prepare("SELECT * FROM broadcasts ORDER BY CASE status WHEN 'live' THEN 0 WHEN 'scheduled' THEN 1 ELSE 2 END,scheduled_at DESC").all()).results;
+          const broadcastRounds=(await db.prepare("SELECT * FROM broadcast_rounds ORDER BY broadcast_id,round_number").all()).results;
+          const broadcastEvents=(await db.prepare("SELECT * FROM broadcast_events ORDER BY id").all()).results;
+          const broadcastStats=(await db.prepare("SELECT s.*,f.name,f.img FROM broadcast_stats s JOIN fighters f ON f.id=s.fighter_id ORDER BY s.broadcast_id DESC,s.fighter_id").all()).results;
+          return json({ me: me.username, admin, role, user, fighters, bouts, p4p, predictions, predictionRequests, adminPredictionRequests, settings, online, bonus, camp, predictionWallet, predictionLeaderboard, categories, myBout, campPlan, adminCategoryRequests, adminTakeRequests, notificationCount, broadcasts, broadcastRounds, broadcastEvents, broadcastStats,
             quests: await questState(env, me.username) });
         }
 
 
+        case "/api/broadcast/create": {
+          need(admin);
+          const boutId=Number(body.bout_id), rounds=Number(body.rounds), scheduled=String(body.scheduled_at||"");
+          if(!Number.isInteger(boutId)||!Number.isInteger(rounds)||![3,5].includes(rounds)||!Number.isFinite(Date.parse(scheduled))) return bad("Проверьте бой, дату и количество раундов");
+          const bout=await db.prepare("SELECT id FROM bouts WHERE id=? AND cancelled=0").bind(boutId).first<any>();
+          if(!bout) return bad("Бой не найден или отменён");
+          const exists=await db.prepare("SELECT id FROM broadcasts WHERE bout_id=?").bind(boutId).first<any>();
+          if(exists) return bad("Этот бой уже опубликован в трансляциях");
+          await db.prepare("INSERT INTO broadcasts(bout_id,scheduled_at,rounds,is_title,tournament,status,created_by) VALUES(?,?,?,?,?,'scheduled',?)")
+            .bind(boutId,new Date(scheduled).toISOString(),rounds,Number(body.is_title)===1?1:0,String(body.tournament||"").trim().slice(0,100),me.username).run();
+          return json({ok:true});
+        }
+        case "/api/broadcast/update": {
+          need(admin);
+          const id=Number(body.id), rounds=Number(body.rounds), scheduled=String(body.scheduled_at||"");
+          const row=await db.prepare("SELECT status FROM broadcasts WHERE id=?").bind(id).first<any>();
+          if(!row||row.status!=="scheduled") return bad("Изменять можно только запланированный бой");
+          if(![3,5].includes(rounds)||!Number.isFinite(Date.parse(scheduled))) return bad("Проверьте дату и количество раундов");
+          await db.prepare("UPDATE broadcasts SET scheduled_at=?,rounds=? WHERE id=?").bind(new Date(scheduled).toISOString(),rounds,id).run();
+          return json({ok:true});
+        }
+        case "/api/broadcast/start": {
+          need(admin);
+          const id=Number(body.id);
+          const row=await db.prepare("SELECT * FROM broadcasts WHERE id=?").bind(id).first<any>();
+          if(!row||row.status!=="scheduled") return bad("Бой уже начат или недоступен");
+          await db.batch([
+            db.prepare("UPDATE broadcasts SET status='live',started_at=datetime('now') WHERE id=?").bind(id),
+            db.prepare("INSERT INTO broadcast_rounds(broadcast_id,round_number,status,started_at,timer_started_at,timer_running) VALUES(?,1,'active',datetime('now'),datetime('now'),1)").bind(id),
+            db.prepare("INSERT INTO broadcast_events(broadcast_id,round_number,elapsed_seconds,description) VALUES(?,1,0,'1 раунд начался!')").bind(id)
+          ]);
+          return json({ok:true});
+        }
+        case "/api/broadcast/timer": {
+          need(admin);
+          const id=Number(body.id), action=String(body.action||"");
+          const round=await db.prepare("SELECT * FROM broadcast_rounds WHERE broadcast_id=? AND status='active' ORDER BY round_number DESC LIMIT 1").bind(id).first<any>();
+          if(!round) return bad("Активный раунд не найден");
+          if(action==="pause") {
+            await db.prepare("UPDATE broadcast_rounds SET elapsed_seconds=elapsed_seconds+CASE WHEN timer_running=1 AND timer_started_at IS NOT NULL THEN MAX(0,CAST((julianday('now')-julianday(timer_started_at))*86400 AS INTEGER)) ELSE 0 END,timer_started_at=NULL,timer_running=0 WHERE id=?").bind(round.id).run();
+          } else if(action==="resume") {
+            await db.prepare("UPDATE broadcast_rounds SET timer_started_at=datetime('now'),timer_running=1 WHERE id=? AND timer_running=0").bind(round.id).run();
+          } else return bad("Неизвестное действие таймера");
+          return json({ok:true});
+        }
+        case "/api/broadcast/event": {
+          need(admin);
+          const id=Number(body.id), description=String(body.text||"").trim().slice(0,500);
+          if(!description) return bad("Введите описание действия");
+          const round=await db.prepare("SELECT * FROM broadcast_rounds WHERE broadcast_id=? AND status='active' ORDER BY round_number DESC LIMIT 1").bind(id).first<any>();
+          if(!round) return bad("Сейчас нет активного раунда");
+          const seconds=Number(round.elapsed_seconds||0)+(round.timer_running&&round.timer_started_at?Math.max(0,Math.floor((Date.now()-Date.parse(round.timer_started_at+"Z"))/1000)):0);
+          await db.prepare("INSERT INTO broadcast_events(broadcast_id,round_number,elapsed_seconds,description) VALUES(?,?,?,?)").bind(id,round.round_number,seconds,description).run();
+          return json({ok:true});
+        }
+        case "/api/broadcast/round/end": {
+          need(admin);
+          const id=Number(body.id);
+          const round=await db.prepare("SELECT * FROM broadcast_rounds WHERE broadcast_id=? AND status='active' ORDER BY round_number DESC LIMIT 1").bind(id).first<any>();
+          if(!round) return bad("Активный раунд не найден");
+          await db.prepare("UPDATE broadcast_rounds SET elapsed_seconds=elapsed_seconds+CASE WHEN timer_running=1 AND timer_started_at IS NOT NULL THEN MAX(0,CAST((julianday('now')-julianday(timer_started_at))*86400 AS INTEGER)) ELSE 0 END,timer_started_at=NULL,timer_running=0,status='finished',ended_at=datetime('now') WHERE id=?").bind(round.id).run();
+          return json({ok:true});
+        }
+        case "/api/broadcast/round/next": {
+          need(admin);
+          const id=Number(body.id);
+          const b=await db.prepare("SELECT * FROM broadcasts WHERE id=? AND status='live'").bind(id).first<any>();
+          if(!b) return bad("Трансляция не активна");
+          const last=await db.prepare("SELECT * FROM broadcast_rounds WHERE broadcast_id=? ORDER BY round_number DESC LIMIT 1").bind(id).first<any>();
+          if(!last||last.status!=="finished") return bad("Сначала завершите текущий раунд");
+          const next=Number(last.round_number)+1;
+          if(next>Number(b.rounds)) return bad("Все раунды завершены. Укажите итог боя");
+          await db.batch([
+            db.prepare("INSERT INTO broadcast_rounds(broadcast_id,round_number,status,started_at,timer_started_at,timer_running) VALUES(?,?,'active',datetime('now'),datetime('now'),1)").bind(id,next),
+            db.prepare("INSERT INTO broadcast_events(broadcast_id,round_number,elapsed_seconds,description) VALUES(?,?,0,?)").bind(id,next,next+" раунд начался!")
+          ]);
+          return json({ok:true});
+        }
+        case "/api/broadcast/finish": {
+          need(admin);
+          const id=Number(body.id), method=String(body.method||""), finishRound=Number(body.finish_round);
+          const b=await db.prepare("SELECT * FROM broadcasts WHERE id=? AND status='live'").bind(id).first<any>();
+          if(!b) return bad("Активная трансляция не найдена");
+          const bout=await db.prepare("SELECT a_id,b_id FROM bouts WHERE id=?").bind(b.bout_id).first<any>();
+          const winner=body.winner_id===null||body.winner_id===undefined?"":String(body.winner_id);
+          if(!bout||!["KO","TKO","SUB","DEC","DQ","DRAW"].includes(method)||!Number.isInteger(finishRound)||finishRound<1||finishRound>b.rounds||!String(body.finish_minute||"").trim()) return bad("Заполните итог боя");
+          if(method==="DRAW" ? winner!=="" : ![String(bout.a_id),String(bout.b_id)].includes(winner)) return bad("Выберите участника или ничью");
+          await db.batch([
+            db.prepare("UPDATE broadcasts SET status='finished',finished_at=datetime('now'),winner_id=?,method=?,finish_round=?,finish_minute=? WHERE id=?")
+              .bind(winner===""?null:Number(winner),method,finishRound,String(body.finish_minute).trim().slice(0,20),id),
+            db.prepare("UPDATE broadcast_rounds SET elapsed_seconds=elapsed_seconds+CASE WHEN timer_running=1 AND timer_started_at IS NOT NULL THEN MAX(0,CAST((julianday('now')-julianday(timer_started_at))*86400 AS INTEGER)) ELSE 0 END,timer_started_at=NULL,timer_running=0,status='finished',ended_at=datetime('now') WHERE broadcast_id=? AND status='active'").bind(id)
+          ]);
+          return json({ok:true});
+        }
+        case "/api/broadcast/delete": {
+          need(admin);
+          const id=Number(body.id);
+          await db.batch([
+            db.prepare("DELETE FROM broadcast_events WHERE broadcast_id=?").bind(id),
+            db.prepare("DELETE FROM broadcast_rounds WHERE broadcast_id=?").bind(id),
+            db.prepare("DELETE FROM broadcast_stats WHERE broadcast_id=?").bind(id),
+            db.prepare("DELETE FROM broadcasts WHERE id=?").bind(id)
+          ]);
+          return json({ok:true});
+        }
+        case "/api/broadcast-stats/save": {
+          need(admin);
+          const broadcastId=Number(body.broadcast_id), rows=Array.isArray(body.fighters)?body.fighters:[];
+          const b=await db.prepare("SELECT id,bout_id FROM broadcasts WHERE id=? AND status='finished'").bind(broadcastId).first<any>();
+          if(!b||rows.length!==2) return bad("Выберите завершённый бой и заполните статистику двух участников");
+          const bout=await db.prepare("SELECT a_id,b_id FROM bouts WHERE id=?").bind(b.bout_id).first<any>();
+          if(!bout||!rows.some((x:any)=>Number(x.fighter_id)===Number(bout.a_id))||!rows.some((x:any)=>Number(x.fighter_id)===Number(bout.b_id))) return bad("Статистика должна быть внесена для обоих участников");
+          const fields=["strikes_success","strikes_total","sig_success","sig_total","control_seconds","takedowns","knockdowns","submission_attempts"];
+          for(const row of rows) {
+            for(const key of fields) if(!Number.isSafeInteger(Number(row[key]))||Number(row[key])<0||Number(row[key])>100000) return bad("Статистика должна содержать целые неотрицательные числа");
+            if(Number(row.strikes_success)>Number(row.strikes_total)||Number(row.sig_success)>Number(row.sig_total)) return bad("Успешные удары не могут превышать общее количество");
+          }
+          const ops=[db.prepare("DELETE FROM broadcast_stats WHERE broadcast_id=?").bind(broadcastId)];
+          for(const row of rows) ops.push(db.prepare("INSERT INTO broadcast_stats(broadcast_id,fighter_id,strikes_success,strikes_total,sig_success,sig_total,control_seconds,takedowns,knockdowns,submission_attempts) VALUES(?,?,?,?,?,?,?,?,?,?)")
+            .bind(broadcastId,Number(row.fighter_id),...fields.map((k:string)=>Number(row[k]))));
+          await db.batch(ops);
+          return json({ok:true});
+        }
+        case "/api/broadcast-stats/clear": {
+          need(admin);
+          await db.prepare("DELETE FROM broadcast_stats").run();
+          return json({ok:true});
+        }
         case "/api/p4p/add": {
           need(admin);
           const position = Number(body.position);

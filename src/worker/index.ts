@@ -18,6 +18,41 @@ const QUESTS: [string, string, number][] = [
   ["grap", "Проведи 1 схватку", 500]
 ];
 
+let schemaReady: Promise<void> | undefined;
+
+function ensureSchema(db: D1Database, admins: string): Promise<void> {
+  if (!schemaReady) {
+    schemaReady = (async () => {
+await db.prepare("CREATE TABLE IF NOT EXISTS prediction_points (fighter_id INTEGER PRIMARY KEY, points INTEGER NOT NULL DEFAULT 20, earned INTEGER NOT NULL DEFAULT 0, updated_at TEXT DEFAULT (datetime('now')))").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS weight_categories (key TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))").run();
+await db.prepare("INSERT OR IGNORE INTO weight_categories(key,title) VALUES ('light','Лёгкий вес'),('middle','Средний вес'),('heavy','Тяжёлый вес')").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS fighter_take_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, fighter_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')))").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS category_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, fighter_id INTEGER NOT NULL, from_div TEXT NOT NULL, to_div TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')))").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS fighter_camp_plans (fighter_id INTEGER PRIMARY KEY, bout_id INTEGER NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planned', result TEXT, created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')))").run();
+for (const sql of ["ALTER TABLE bouts ADD COLUMN odds_a REAL NOT NULL DEFAULT 1.50","ALTER TABLE bouts ADD COLUMN odds_b REAL NOT NULL DEFAULT 1.50","ALTER TABLE bouts ADD COLUMN weighin_status TEXT","ALTER TABLE bouts ADD COLUMN weighin_a TEXT","ALTER TABLE bouts ADD COLUMN weighin_b TEXT","ALTER TABLE bouts ADD COLUMN purse INTEGER NOT NULL DEFAULT 20000","ALTER TABLE fighters ADD COLUMN bmf_champion INTEGER NOT NULL DEFAULT 0","ALTER TABLE fighter_camp_plans ADD COLUMN progress TEXT","ALTER TABLE injuries ADD COLUMN automatic INTEGER NOT NULL DEFAULT 0","ALTER TABLE injuries ADD COLUMN automatic_bout_id INTEGER"]) { try { await db.prepare(sql).run(); } catch {} }
+await db.prepare("CREATE TABLE IF NOT EXISTS training_sessions (fighter_id INTEGER PRIMARY KEY, bout_id INTEGER NOT NULL, skill TEXT NOT NULL, attempts INTEGER DEFAULT 0, failures INTEGER DEFAULT 0, completed INTEGER DEFAULT 0, tries INTEGER DEFAULT 0, updated_at TEXT DEFAULT (datetime('now')))").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS fight_predictions (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, bout_id INTEGER NOT NULL, bettor_fighter_id INTEGER NOT NULL, picked_fighter_id INTEGER NOT NULL, awarded INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')), UNIQUE(username,bout_id))").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS prediction_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, bout_id INTEGER NOT NULL, picked_fighter_id INTEGER NOT NULL, amount INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')), UNIQUE(username,bout_id))").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS p4p_ranking (position INTEGER PRIMARY KEY CHECK(position BETWEEN 1 AND 15), fighter_id INTEGER NOT NULL UNIQUE, created_by TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS admin_roles (username TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('owner','chief_admin','admin','moderator')), created_by TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, details TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS broadcasts (id INTEGER PRIMARY KEY AUTOINCREMENT, bout_id INTEGER NOT NULL UNIQUE, scheduled_at TEXT NOT NULL, rounds INTEGER NOT NULL DEFAULT 3, is_title INTEGER NOT NULL DEFAULT 0, tournament TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'scheduled', created_by TEXT, started_at TEXT, finished_at TEXT, winner_id INTEGER, method TEXT, finish_round INTEGER, finish_minute TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS broadcast_rounds (id INTEGER PRIMARY KEY AUTOINCREMENT, broadcast_id INTEGER NOT NULL, round_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'active', started_at TEXT, ended_at TEXT, elapsed_seconds INTEGER NOT NULL DEFAULT 0, timer_started_at TEXT, timer_running INTEGER NOT NULL DEFAULT 1, UNIQUE(broadcast_id,round_number))").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS broadcast_events (id INTEGER PRIMARY KEY AUTOINCREMENT, broadcast_id INTEGER NOT NULL, round_number INTEGER NOT NULL, elapsed_seconds INTEGER NOT NULL DEFAULT 0, description TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS broadcast_stats (id INTEGER PRIMARY KEY AUTOINCREMENT, broadcast_id INTEGER NOT NULL, fighter_id INTEGER NOT NULL, strikes_success INTEGER NOT NULL DEFAULT 0, strikes_total INTEGER NOT NULL DEFAULT 0, sig_success INTEGER NOT NULL DEFAULT 0, sig_total INTEGER NOT NULL DEFAULT 0, control_seconds INTEGER NOT NULL DEFAULT 0, takedowns INTEGER NOT NULL DEFAULT 0, knockdowns INTEGER NOT NULL DEFAULT 0, submission_attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT (datetime('now')), UNIQUE(broadcast_id,fighter_id))").run();
+const configured = env.ADMINS.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+if (configured.length) {
+  await db.prepare("INSERT OR IGNORE INTO admin_roles (username,role,created_by) VALUES (?1,'owner','system')").bind(configured[0]).run();
+  for (const name of configured.slice(1)) await db.prepare("INSERT OR IGNORE INTO admin_roles (username,role,created_by) VALUES (?1,'admin','system')").bind(name).run();
+}
+    })().catch(error => {
+      schemaReady = undefined;
+      throw error;
+    });
+  }
+  return schemaReady;
+}
+
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
@@ -45,28 +80,7 @@ export default {
 
     try {
 
-      await db.prepare("CREATE TABLE IF NOT EXISTS prediction_points (fighter_id INTEGER PRIMARY KEY, points INTEGER NOT NULL DEFAULT 20, earned INTEGER NOT NULL DEFAULT 0, updated_at TEXT DEFAULT (datetime('now')))").run();
-      await db.prepare("CREATE TABLE IF NOT EXISTS weight_categories (key TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))").run();
-      await db.prepare("INSERT OR IGNORE INTO weight_categories(key,title) VALUES ('light','Лёгкий вес'),('middle','Средний вес'),('heavy','Тяжёлый вес')").run();
-      await db.prepare("CREATE TABLE IF NOT EXISTS fighter_take_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, fighter_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')))").run();
-      await db.prepare("CREATE TABLE IF NOT EXISTS category_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, fighter_id INTEGER NOT NULL, from_div TEXT NOT NULL, to_div TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')))").run();
-      await db.prepare("CREATE TABLE IF NOT EXISTS fighter_camp_plans (fighter_id INTEGER PRIMARY KEY, bout_id INTEGER NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planned', result TEXT, created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')))").run();
-      for (const sql of ["ALTER TABLE bouts ADD COLUMN odds_a REAL NOT NULL DEFAULT 1.50","ALTER TABLE bouts ADD COLUMN odds_b REAL NOT NULL DEFAULT 1.50","ALTER TABLE bouts ADD COLUMN weighin_status TEXT","ALTER TABLE bouts ADD COLUMN weighin_a TEXT","ALTER TABLE bouts ADD COLUMN weighin_b TEXT","ALTER TABLE bouts ADD COLUMN purse INTEGER NOT NULL DEFAULT 20000","ALTER TABLE fighters ADD COLUMN bmf_champion INTEGER NOT NULL DEFAULT 0","ALTER TABLE fighter_camp_plans ADD COLUMN progress TEXT","ALTER TABLE injuries ADD COLUMN automatic INTEGER NOT NULL DEFAULT 0","ALTER TABLE injuries ADD COLUMN automatic_bout_id INTEGER"]) { try { await db.prepare(sql).run(); } catch {} }
-      await db.prepare("CREATE TABLE IF NOT EXISTS training_sessions (fighter_id INTEGER PRIMARY KEY, bout_id INTEGER NOT NULL, skill TEXT NOT NULL, attempts INTEGER DEFAULT 0, failures INTEGER DEFAULT 0, completed INTEGER DEFAULT 0, tries INTEGER DEFAULT 0, updated_at TEXT DEFAULT (datetime('now')))").run();
-      await db.prepare("CREATE TABLE IF NOT EXISTS fight_predictions (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, bout_id INTEGER NOT NULL, bettor_fighter_id INTEGER NOT NULL, picked_fighter_id INTEGER NOT NULL, awarded INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')), UNIQUE(username,bout_id))").run();
-      await db.prepare("CREATE TABLE IF NOT EXISTS prediction_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, bout_id INTEGER NOT NULL, picked_fighter_id INTEGER NOT NULL, amount INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')), UNIQUE(username,bout_id))").run();
-      await db.prepare("CREATE TABLE IF NOT EXISTS p4p_ranking (position INTEGER PRIMARY KEY CHECK(position BETWEEN 1 AND 15), fighter_id INTEGER NOT NULL UNIQUE, created_by TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
-      await db.prepare("CREATE TABLE IF NOT EXISTS admin_roles (username TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('owner','chief_admin','admin','moderator')), created_by TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
-      await db.prepare("CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, details TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
-      await db.prepare("CREATE TABLE IF NOT EXISTS broadcasts (id INTEGER PRIMARY KEY AUTOINCREMENT, bout_id INTEGER NOT NULL UNIQUE, scheduled_at TEXT NOT NULL, rounds INTEGER NOT NULL DEFAULT 3, is_title INTEGER NOT NULL DEFAULT 0, tournament TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'scheduled', created_by TEXT, started_at TEXT, finished_at TEXT, winner_id INTEGER, method TEXT, finish_round INTEGER, finish_minute TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
-      await db.prepare("CREATE TABLE IF NOT EXISTS broadcast_rounds (id INTEGER PRIMARY KEY AUTOINCREMENT, broadcast_id INTEGER NOT NULL, round_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'active', started_at TEXT, ended_at TEXT, elapsed_seconds INTEGER NOT NULL DEFAULT 0, timer_started_at TEXT, timer_running INTEGER NOT NULL DEFAULT 1, UNIQUE(broadcast_id,round_number))").run();
-      await db.prepare("CREATE TABLE IF NOT EXISTS broadcast_events (id INTEGER PRIMARY KEY AUTOINCREMENT, broadcast_id INTEGER NOT NULL, round_number INTEGER NOT NULL, elapsed_seconds INTEGER NOT NULL DEFAULT 0, description TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))").run();
-      await db.prepare("CREATE TABLE IF NOT EXISTS broadcast_stats (id INTEGER PRIMARY KEY AUTOINCREMENT, broadcast_id INTEGER NOT NULL, fighter_id INTEGER NOT NULL, strikes_success INTEGER NOT NULL DEFAULT 0, strikes_total INTEGER NOT NULL DEFAULT 0, sig_success INTEGER NOT NULL DEFAULT 0, sig_total INTEGER NOT NULL DEFAULT 0, control_seconds INTEGER NOT NULL DEFAULT 0, takedowns INTEGER NOT NULL DEFAULT 0, knockdowns INTEGER NOT NULL DEFAULT 0, submission_attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT (datetime('now')), UNIQUE(broadcast_id,fighter_id))").run();
-      const configured = env.ADMINS.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
-      if (configured.length) {
-        await db.prepare("INSERT OR IGNORE INTO admin_roles (username,role,created_by) VALUES (?1,'owner','system')").bind(configured[0]).run();
-        for (const name of configured.slice(1)) await db.prepare("INSERT OR IGNORE INTO admin_roles (username,role,created_by) VALUES (?1,'admin','system')").bind(name).run();
-      }
+      await ensureSchema(db, env.ADMINS);
       const roleRow = await db.prepare("SELECT role FROM admin_roles WHERE username=?").bind(me.username).first<any>();
       role = roleRow?.role || null;
       admin = role === "owner" || role === "chief_admin" || role === "admin";

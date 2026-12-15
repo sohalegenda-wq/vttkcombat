@@ -1,4 +1,4 @@
-import { Env, tg } from "./auth";
+import { tg, type Env } from "./auth";
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 const bad = (message: string, status = 400) => json({ error: message }, status);

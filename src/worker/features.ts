@@ -57,6 +57,7 @@ export async function handleFeatures(path: string, env: Env, username: string, a
         const clubs = (await db.prepare("SELECT c.*,COUNT(m.fighter_id) AS members FROM clubs c LEFT JOIN club_members m ON m.club_id=c.id GROUP BY c.id ORDER BY c.points DESC,c.name").all()).results;
         const members = (await db.prepare("SELECT m.*,f.name,f.img,f.record,c.name AS club_name FROM club_members m JOIN fighters f ON f.id=m.fighter_id JOIN clubs c ON c.id=m.club_id ORDER BY c.name,f.name").all()).results;
         const requests = admin ? (await db.prepare("SELECT r.*,f.name AS fighter_name FROM club_requests r JOIN fighters f ON f.id=r.fighter_id WHERE r.status='pending' ORDER BY r.id DESC").all()).results : [];
+        const myRequest = await db.prepare("SELECT id,name,status,created_at FROM club_requests WHERE username=? ORDER BY id DESC LIMIT 1").bind(username).first<any>();
         const myClub = await db.prepare("SELECT c.*,m.role FROM club_members m JOIN clubs c ON c.id=m.club_id WHERE m.username=?").bind(username).first<any>();
         const invites = (await db.prepare("SELECT i.*,c.name AS club_name FROM club_invites i JOIN clubs c ON c.id=i.club_id WHERE i.to_username=? AND i.status='pending' ORDER BY i.id DESC").bind(username).all()).results;
         const myBout = await db.prepare("SELECT b.id,b.a_id,b.b_id FROM users u JOIN bouts b ON (b.a_id=u.fighter_id OR b.b_id=u.fighter_id) WHERE u.username=? AND b.page=0 AND b.cancelled=0 AND b.winner_id IS NULL AND b.method IS NULL ORDER BY b.id DESC LIMIT 1").bind(username).first<any>();
@@ -65,7 +66,7 @@ export async function handleFeatures(path: string, env: Env, username: string, a
         const conferences = (await db.prepare("SELECT p.*,b.bout_id,b.tournament FROM press_conferences p JOIN broadcasts b ON b.id=p.broadcast_id ORDER BY p.id DESC LIMIT 30").all()).results;
         const messages = (await db.prepare("SELECT * FROM press_conference_messages ORDER BY id").all()).results;
         const selectedFighters = (await db.prepare("SELECT * FROM press_conference_fighters").all()).results;
-        return json({ clubs, members, requests, myClub, invites, myBout, seconds: seconds.map(([key,name,country,style])=>({key,name,country,style})), chosenSeconds, posts, conferences, messages, selectedFighters });
+        return json({ clubs, members, requests, myRequest, myClub, invites, myBout, seconds: seconds.map(([key,name,country,style])=>({key,name,country,style})), chosenSeconds, posts, conferences, messages, selectedFighters });
       }
       case "/api/features/club/request": {
         const f = await me();
@@ -129,8 +130,25 @@ export async function handleFeatures(path: string, env: Env, username: string, a
       case "/api/features/club/leave": {
         const club=await db.prepare("SELECT c.*,m.fighter_id,m.role FROM club_members m JOIN clubs c ON c.id=m.club_id WHERE m.username=?").bind(username).first<any>();
         if (!club) return bad("Ты не состоишь в клубе");
-        if (club.role==="owner") return bad("Владелец должен передать клуб или закрыть его через администратора");
-        await db.prepare("DELETE FROM club_members WHERE username=?").bind(username).run();
+        if (club.role==="owner") {
+          const next=await db.prepare("SELECT username FROM club_members WHERE club_id=? AND username<>? ORDER BY joined_at,fighter_id LIMIT 1").bind(club.id,username).first<any>();
+          if (next) {
+            await db.batch([
+              db.prepare("UPDATE clubs SET owner_username=? WHERE id=?").bind(next.username,club.id),
+              db.prepare("UPDATE club_members SET role='owner' WHERE club_id=? AND username=?").bind(club.id,next.username),
+              db.prepare("DELETE FROM club_members WHERE username=?").bind(username)
+            ]);
+            const nextUser=await db.prepare("SELECT tg_id FROM users WHERE username=?").bind(next.username).first<any>();
+            if(nextUser?.tg_id) await tg(env,"sendMessage",{chat_id:nextUser.tg_id,text:"Ты стал владельцем клуба «"+club.name+"»: прежний владелец покинул клуб."});
+          } else {
+            await db.batch([
+              db.prepare("DELETE FROM club_invites WHERE club_id=?").bind(club.id),
+              db.prepare("DELETE FROM club_point_awards WHERE club_id=?").bind(club.id),
+              db.prepare("DELETE FROM club_members WHERE club_id=?").bind(club.id),
+              db.prepare("DELETE FROM clubs WHERE id=?").bind(club.id)
+            ]);
+          }
+        } else await db.prepare("DELETE FROM club_members WHERE username=?").bind(username).run();
         return json({ok:true});
       }
       case "/api/features/club/kick": {

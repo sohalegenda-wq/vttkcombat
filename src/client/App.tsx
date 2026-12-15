@@ -456,19 +456,6 @@ function CardTab({ st, call, setSheet, byId }: any) {
   const [page, setPage] = useState(0);
   const bouts = st.bouts.filter((b: any) => b.page === page);
   const my = st.fighters.find((f: any) => f.id === st.user?.fighter_id);
-  const myPredictions = st.predictions || [];
-  const myRequests = st.predictionRequests || [];
-  const adminRequests = st.adminPredictionRequests || [];
-  const requestForBout = (bout: any) => myRequests.find((r: any) => r.bout_id === bout.id);
-  const requestPrediction = (bout: any, fighter: any) => setSheet(
-    <>
-      <h3>Подтвердить прогноз</h3>
-      <p className="mut">Твой выбор: <b>{fighter.name}</b></p>
-      <p className="mut">Прогноз бесплатный. За правильный ответ начисляется 1 очко в рейтинг. Очки не теряются при ошибке.</p>
-      <button className="btn" onClick={() => call("/prediction/add", { bout_id: bout.id, picked_fighter_id: fighter.id })}>Подтвердить прогноз</button>
-    </>
-  );
-
   const addBout = () => setSheet(
     <>
       <h3>Новый бой</h3>
@@ -476,15 +463,13 @@ function CardTab({ st, call, setSheet, byId }: any) {
       <label>Боец 2</label><select id="b">{st.fighters.map((f: any) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
       <label>Значимость</label><select id="imp">
         <option>Прелим</option><option>Мейн-кард</option><option>Со-главный бой</option><option>Главный бой</option></select>
-      <label>Коэффициент бойца 1</label><input id="oddsA" type="text" inputMode="decimal" defaultValue="1.50" />
-       <label>Коэффициент бойца 2</label><input id="oddsB" type="text" inputMode="decimal" defaultValue="1.50" />
        <label>Гонорар боя</label><input id="boutPurse" type="number" min="0" defaultValue="20000"/>
        <label>Тип</label><select id="ttl"><option value="0">Обычный бой</option><option value="1">Титульный бой</option></select>
       <label>Название турнира</label><input id="tn" placeholder="VTTK 1" />
       <button className="btn" onClick={() => {
         const v = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
         call("/bout/add", { page, a: +v("a"), b: +v("b"), importance: v("imp"), title: v("ttl") === "1",
-          odds_a: v("oddsA"), odds_b: v("oddsB"), purse: +v("boutPurse"), tournament: v("tn") });
+          purse: +v("boutPurse"), tournament: v("tn") });
       }}>Добавить</button>
     </>
   );
@@ -526,24 +511,12 @@ function CardTab({ st, call, setSheet, byId }: any) {
         <button className="btn gray" onClick={() => setPage(Math.max(0, page - 1))}>‹ назад</button>
         <button className="btn gray" onClick={() => setPage(page + 1)}>вперёд ›</button>
       </div>
-      {st.admin && adminRequests.length > 0 && <div className="card" style={{marginTop:12}}>
-        <h3>Заявки на прогнозы</h3>
-        {adminRequests.map((r:any)=><div className="li" key={r.id}>
-          <div className="g"><b>@{r.username} · {r.fighter_name}</b>
-            <span className="mut">{r.picked_name} · {money(r.amount)} · бой #{r.bout_id} · {r.status==="pending"?"ожидает":r.status==="approved"?"принята":"отклонена"}</span></div>
-          {r.status==="pending" && <div className="row">
-            <button className="btn sec" onClick={()=>call("/admin/prediction-request/status",{id:r.id,status:"approved"})}>Принять</button>
-            <button className="btn gray" onClick={()=>call("/admin/prediction-request/status",{id:r.id,status:"rejected"})}>Отклонить</button>
-          </div>}
-        </div>)}
-      </div>}
       {bouts.length ? bouts.map((b: any) => {
         const A = byId(b.a_id), B = byId(b.b_id);
         return (
           <div key={b.id} style={{ border: "1px solid var(--line)", borderRadius: 14, padding: 10, marginTop: 10,
             textDecoration: b.cancelled ? "line-through" : "none" }}>
             <div className="mut" style={{ fontSize: 12 }}>{b.tournament || "Турнир"} · {b.importance}{b.is_title ? " · титульный" : ""}</div>
-             <div className="mut" style={{fontSize:12,marginTop:4}}>Коэффициенты: {A.name} x{Number(b.odds_a||1.5).toFixed(2)} · {B.name} x{Number(b.odds_b||1.5).toFixed(2)}</div>
              <div className="mut" style={{fontSize:12}}>Гонорар боя: {money(b.purse||20000)}</div>
              {(b.weighin_a||b.weighin_b) && <p className="mut">Весогонка: {A.name} — {b.weighin_a||"не пройдена"} · {B.name} — {b.weighin_b||"не пройдена"}</p>}
              {st.admin && !b.winner_id && <div className="row">
@@ -564,15 +537,6 @@ function CardTab({ st, call, setSheet, byId }: any) {
                 </React.Fragment>
               ))}
             </div>
-            {!b.winner_id && !b.method && !b.cancelled && my && <div style={{marginTop:10,padding:10,borderRadius:12,background:"#edf3ff"}}>
-              <b style={{fontSize:13}}>Прогноз на бой</b>
-              <p className="mut">Бесплатный прогноз. Правильный ответ приносит 1 очко в рейтинг.</p>
-              {A.id===my.id || B.id===my.id
-                ? <p className="mut">На собственный бой прогноз недоступен.</p>
-                : myPredictions.some((p:any)=>p.bout_id===b.id)
-                  ? <p className="ok">Ваш прогноз: {byId(myPredictions.find((p:any)=>p.bout_id===b.id).picked_fighter_id)?.name}</p>
-                  : <div className="row">{[A,B].map((f:any)=><button key={f.id} className="btn sec" onClick={()=>requestPrediction(b,f)}>Выбрать {f.name}</button>)}</div>}
-            </div>}
             <div className="row">
               {st.admin && <>
                 {!b.winner_id && !b.method && <button className="btn gray" onClick={() => result(b)}>Итог</button>}
@@ -582,11 +546,9 @@ function CardTab({ st, call, setSheet, byId }: any) {
                     <label>Боец 1</label><select id={"ea"+b.id} defaultValue={b.a_id}>{st.fighters.map((f:any)=><option key={f.id} value={f.id}>{f.name}</option>)}</select>
                     <label>Боец 2</label><select id={"eb"+b.id} defaultValue={b.b_id}>{st.fighters.map((f:any)=><option key={f.id} value={f.id}>{f.name}</option>)}</select>
                     <label>Турнир</label><input id={"et"+b.id} defaultValue={b.tournament||""}/>
-                    <label>Коэффициент бойца 1</label><input id={"oa"+b.id} type="text" inputMode="decimal" defaultValue={b.odds_a||1.5}/>
-                    <label>Коэффициент бойца 2</label><input id={"ob"+b.id} type="text" inputMode="decimal" defaultValue={b.odds_b||1.5}/>
                     <label>Гонорар боя</label><input id={"bp"+b.id} type="number" min="0" defaultValue={b.purse||20000}/>
                     <label>Значимость</label><select id={"ei"+b.id} defaultValue={b.importance}>{["Прелим","Мейн-кард","Со-главный бой","Главный бой"].map(x=><option key={x}>{x}</option>)}</select>
-                    <button className="btn" onClick={()=>call("/bout/update",{id:b.id,a_id:+(document.getElementById("ea"+b.id) as HTMLSelectElement).value,b_id:+(document.getElementById("eb"+b.id) as HTMLSelectElement).value,tournament:(document.getElementById("et"+b.id) as HTMLInputElement).value,odds_a:(document.getElementById("oa"+b.id) as HTMLInputElement).value,odds_b:(document.getElementById("ob"+b.id) as HTMLInputElement).value,purse:+(document.getElementById("bp"+b.id) as HTMLInputElement).value,importance:(document.getElementById("ei"+b.id) as HTMLSelectElement).value})}>Сохранить</button>
+                    <button className="btn" onClick={()=>call("/bout/update",{id:b.id,a_id:+(document.getElementById("ea"+b.id) as HTMLSelectElement).value,b_id:+(document.getElementById("eb"+b.id) as HTMLSelectElement).value,tournament:(document.getElementById("et"+b.id) as HTMLInputElement).value,purse:+(document.getElementById("bp"+b.id) as HTMLInputElement).value,importance:(document.getElementById("ei"+b.id) as HTMLSelectElement).value})}>Сохранить</button>
                   </>
                 )}>Изменить бой</button>
                 {!b.cancelled && <button className="btn gray" onClick={() => call("/bout/cancel", { id: b.id })}>Отменить бой</button>}
@@ -732,17 +694,6 @@ function MoreTab({ st, call, setSheet }: any) {
   const my = st.fighters.find((f: any) => f.id === st.user?.fighter_id);
 
   return <>
-    <div className="card">
-      <h3>Очки прогнозов</h3>
-      <p className="mut">Баланс: <b>{st.predictionWallet?.points ?? 20}</b> очков. Покупка: 3 000 виртуальных денег за 1 очко.</p>
-      <div className="row">
-        <input id="predictionPointsBuy" type="number" min="1" max="1000" defaultValue="1" />
-        <button className="btn" onClick={() => call("/prediction-points/buy",{amount:Number((document.getElementById("predictionPointsBuy") as HTMLInputElement).value)})}>Купить очки</button>
-      </div>
-      <p className="mut">Правильные бесплатные прогнозы приносят очки в рейтинг. Очки не списываются за ошибку и не используются как ставки.</p>
-      <h4>Топ по очкам прогнозов</h4>
-      {(st.predictionLeaderboard||[]).map((x:any,i:number)=><div className="li" key={x.fighter_id}><b>{i+1}.</b><img src={x.img}/><div className="g"><b>{x.name}</b><span className="mut">{x.owner ? "@"+x.owner : "Свободный боец"}</span></div><b>{x.points}</b></div>)}
-    </div>
     <div className="card"><h3>Задания</h3>
       {st.quests.map((q: any) => (
         <div className="li" key={q.key}>

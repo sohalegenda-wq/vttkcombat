@@ -30,6 +30,7 @@ function schema(db: D1Database): Promise<void> {
     "CREATE TRIGGER IF NOT EXISTS club_points_after_award AFTER INSERT ON club_point_awards BEGIN UPDATE clubs SET points=points+NEW.points WHERE id=NEW.club_id; END",
     "CREATE TRIGGER IF NOT EXISTS club_member_limit BEFORE INSERT ON club_members WHEN (SELECT COUNT(*) FROM club_members WHERE club_id=NEW.club_id)>=3 BEGIN SELECT RAISE(ABORT,'В клубе максимум три бойца'); END",
     "CREATE TABLE IF NOT EXISTS bout_seconds (bout_id INTEGER NOT NULL, fighter_id INTEGER NOT NULL, second_key TEXT NOT NULL, username TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')), PRIMARY KEY(bout_id,fighter_id))",
+    "CREATE UNIQUE INDEX IF NOT EXISTS bout_seconds_unique_choice ON bout_seconds(bout_id,second_key)",
     "CREATE TABLE IF NOT EXISTS journalism_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, section TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, image_url TEXT, author TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')))",
     "CREATE TABLE IF NOT EXISTS press_conferences (id INTEGER PRIMARY KEY AUTOINCREMENT, broadcast_id INTEGER NOT NULL, scheduled_at TEXT, status TEXT NOT NULL DEFAULT 'scheduled', created_by TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')), opened_at TEXT, closed_at TEXT)",
     "CREATE TABLE IF NOT EXISTS press_conference_fighters (conference_id INTEGER NOT NULL, fighter_id INTEGER NOT NULL, PRIMARY KEY(conference_id,fighter_id))",
@@ -147,7 +148,9 @@ export async function handleFeatures(path: string, env: Env, username: string, a
         if (!await db.prepare("SELECT 1 FROM club_members WHERE fighter_id=?").bind(f.fighter_id).first()) return bad("Секунданта можно выбрать только участнику клуба");
         const opponent=bout.a_id===f.fighter_id?bout.b_id:bout.a_id;
         if (await db.prepare("SELECT 1 FROM bout_seconds WHERE bout_id=? AND fighter_id=? AND second_key=?").bind(boutId,opponent,key).first()) return bad("Соперник уже выбрал этого секунданта");
-        await db.prepare("INSERT INTO bout_seconds(bout_id,fighter_id,second_key,username) VALUES(?,?,?,?) ON CONFLICT(bout_id,fighter_id) DO UPDATE SET second_key=excluded.second_key,username=excluded.username").bind(boutId,f.fighter_id,key,username).run();
+        try {
+          await db.prepare("INSERT INTO bout_seconds(bout_id,fighter_id,second_key,username) VALUES(?,?,?,?) ON CONFLICT(bout_id,fighter_id) DO UPDATE SET second_key=excluded.second_key,username=excluded.username").bind(boutId,f.fighter_id,key,username).run();
+        } catch { return bad("Соперник уже выбрал этого секунданта"); }
         return json({ok:true});
       }
       case "/api/features/journal/create": {

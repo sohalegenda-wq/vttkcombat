@@ -55,8 +55,8 @@ await db.prepare("CREATE INDEX IF NOT EXISTS idx_fighters_div_rank ON fighters(d
 const configured = admins.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
 const adminCount = Number((await db.prepare("SELECT COUNT(*) AS n FROM admin_roles").first<any>())?.n || 0);
 if (adminCount === 0 && configured.length) {
-  await db.prepare("INSERT INTO admin_roles (username,role,created_by) VALUES (?1,'owner','system')").bind(configured[0]).run();
-  for (const name of configured.slice(1)) await db.prepare("INSERT INTO admin_roles (username,role,created_by) VALUES (?1,'admin','system')").bind(name).run();
+  await db.prepare("INSERT OR IGNORE INTO admin_roles (username,role,created_by) VALUES (?1,'owner','system')").bind(configured[0]).run();
+  for (const name of configured.slice(1)) await db.prepare("INSERT OR IGNORE INTO admin_roles (username,role,created_by) VALUES (?1,'admin','system')").bind(name).run();
 }
 await db.prepare("CREATE TABLE IF NOT EXISTS app_schema_meta (version INTEGER PRIMARY KEY, applied_at TEXT DEFAULT (datetime('now')))" ).run();
 await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (1)").run();

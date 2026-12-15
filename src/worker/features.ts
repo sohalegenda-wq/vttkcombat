@@ -101,7 +101,7 @@ export async function handleFeatures(path: string, env: Env, username: string, a
         if (!club || club.owner_username!==username) return bad("Приглашать может только владелец клуба");
         if (!target || target===username) return bad("Укажи другого игрока");
         if (Number((await db.prepare("SELECT COUNT(*) AS n FROM club_members WHERE club_id=?").bind(club.id).first<any>())?.n)>=3) return bad("В клубе уже максимум 3 бойца");
-        const u=await db.prepare("SELECT fighter_id FROM users WHERE username=?").bind(target).first<any>();
+        const u=await db.prepare("SELECT u.fighter_id FROM users u JOIN fighters f ON f.id=u.fighter_id WHERE u.username=? AND f.owner=?").bind(target,target).first<any>();
         if (!u?.fighter_id) return bad("Игрок ещё не выбрал бойца");
         if (await db.prepare("SELECT 1 FROM club_members WHERE username=? OR fighter_id=?").bind(target,u.fighter_id).first()) return bad("Игрок уже состоит в клубе");
         if(await db.prepare("SELECT 1 FROM club_invites WHERE club_id=? AND to_username=? AND status='pending'").bind(club.id,target).first()) return bad("Приглашение уже отправлено");

@@ -61,7 +61,7 @@ export async function handleFeatures(path: string, env: Env, username: string, a
         const invites = (await db.prepare("SELECT i.*,c.name AS club_name FROM club_invites i JOIN clubs c ON c.id=i.club_id WHERE i.to_username=? AND i.status='pending' ORDER BY i.id DESC").bind(username).all()).results;
         const myBout = await db.prepare("SELECT b.id,b.a_id,b.b_id FROM users u JOIN bouts b ON (b.a_id=u.fighter_id OR b.b_id=u.fighter_id) WHERE u.username=? AND b.page=0 AND b.cancelled=0 AND b.winner_id IS NULL AND b.method IS NULL ORDER BY b.id DESC LIMIT 1").bind(username).first<any>();
         const chosenSeconds = (await db.prepare("SELECT s.*,f.name AS fighter_name FROM bout_seconds s JOIN fighters f ON f.id=s.fighter_id ORDER BY s.bout_id DESC").all()).results;
-        const posts = (await db.prepare("SELECT * FROM journalism_posts ORDER BY id DESC LIMIT 100").all()).results;
+        const posts = (await db.prepare("SELECT * FROM journalism_posts ORDER BY id DESC").all()).results;
         const conferences = (await db.prepare("SELECT p.*,b.bout_id,b.tournament FROM press_conferences p JOIN broadcasts b ON b.id=p.broadcast_id ORDER BY p.id DESC LIMIT 30").all()).results;
         const messages = (await db.prepare("SELECT * FROM press_conference_messages ORDER BY id").all()).results;
         const selectedFighters = (await db.prepare("SELECT * FROM press_conference_fighters").all()).results;

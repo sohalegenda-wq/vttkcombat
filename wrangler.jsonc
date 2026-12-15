@@ -1,5 +1,5 @@
 {
-  "name": "vttkcombat",
+  "name": "vttk",
   "main": "src/worker/index.ts",
   "compatibility_date": "2025-01-10",
   "compatibility_flags": ["nodejs_compat"],

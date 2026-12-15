@@ -16,10 +16,7 @@ const seconds = [
   ["diego","Диего Сальваторе","Италия","Специалист по защите."]
 ] as const;
 
-let schemaReady: Promise<void> | undefined;
-
-function schema(db: D1Database): Promise<void> {
-  if (!schemaReady) schemaReady = (async () => {
+async function schema(db: D1Database): Promise<void> {
   const statements = [
     "CREATE TABLE IF NOT EXISTS clubs (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, owner_username TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))",
     "CREATE UNIQUE INDEX IF NOT EXISTS clubs_name_nocase ON clubs(name COLLATE NOCASE)",
@@ -37,8 +34,6 @@ function schema(db: D1Database): Promise<void> {
     "CREATE TABLE IF NOT EXISTS press_conference_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, conference_id INTEGER NOT NULL, username TEXT NOT NULL, fighter_id INTEGER, kind TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))"
   ];
   for (const sql of statements) await db.prepare(sql).run();
-  })().catch(error => { schemaReady = undefined; throw error; });
-  return schemaReady;
 }
 
 export async function handleFeatures(path: string, env: Env, username: string, admin: boolean, body: any): Promise<Response | null> {

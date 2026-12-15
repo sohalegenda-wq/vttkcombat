@@ -1,4 +1,4 @@
-name: Build check
+name: Build and deploy
 on:
   push:
     branches: [main]
@@ -15,3 +15,9 @@ jobs:
       - run: npm install --no-package-lock
       - run: npm run build
       - run: npx wrangler deploy --dry-run
+      - name: Deploy production Worker
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

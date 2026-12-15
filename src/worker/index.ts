@@ -19,11 +19,7 @@ const QUESTS: [string, string, number][] = [
   ["grap", "Проведи 1 схватку", 500]
 ];
 
-let schemaReady: Promise<void> | undefined;
-
-function ensureSchema(db: D1Database, admins: string): Promise<void> {
-  if (!schemaReady) {
-    schemaReady = (async () => {
+async function ensureSchema(db: D1Database, admins: string): Promise<void> {
 await db.prepare("CREATE TABLE IF NOT EXISTS prediction_points (fighter_id INTEGER PRIMARY KEY, points INTEGER NOT NULL DEFAULT 20, earned INTEGER NOT NULL DEFAULT 0, updated_at TEXT DEFAULT (datetime('now')))").run();
 await db.prepare("CREATE TABLE IF NOT EXISTS weight_categories (key TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))").run();
 await db.prepare("INSERT OR IGNORE INTO weight_categories(key,title) VALUES ('light','Лёгкий вес'),('middle','Средний вес'),('heavy','Тяжёлый вес')").run();
@@ -46,12 +42,6 @@ if (configured.length) {
   await db.prepare("INSERT OR IGNORE INTO admin_roles (username,role,created_by) VALUES (?1,'owner','system')").bind(configured[0]).run();
   for (const name of configured.slice(1)) await db.prepare("INSERT OR IGNORE INTO admin_roles (username,role,created_by) VALUES (?1,'admin','system')").bind(name).run();
 }
-    })().catch(error => {
-      schemaReady = undefined;
-      throw error;
-    });
-  }
-  return schemaReady;
 }
 
 export default {

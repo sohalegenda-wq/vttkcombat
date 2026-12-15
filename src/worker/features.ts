@@ -1,0 +1,202 @@
+import type { Env } from "./auth";
+
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+const bad = (message: string, status = 400) => json({ error: message }, status);
+const seconds = [
+  ["marcos","Маркос Хулио","Колумбия","Дерзкий стиль, жёсткая работа в стойке."],
+  ["anatoly","Анатолий Трипичкин","Россия","Спокойный, работа по очкам и контроль."],
+  ["angelo","Анджело Манагоньяс","Испания","Эмоциональный, предпочитает работу вторым номером."],
+  ["gual","Гуаль Жулио","Франция","Думающий, работа по этажам и контроль."],
+  ["mauricio","Маурисио Комбьясо","Италия","Анализирует бой и даёт советы."],
+  ["victor","Виктор Соколов","Россия","Прагматик, дистанция и минимум риска."],
+  ["luis","Луис Карденас","Мексика","Агрессор, давление и серии."],
+  ["oleg","Олег Барсуков","Казахстан","Доминирование, переводы и контроль в партере."],
+  ["kenji","Кенджи Мори","Япония","Техника, дистанция и работа по этажам."],
+  ["ivan","Иван Кралич","Хорватия","Клинч, давление у сетки."],
+  ["diego","Диего Сальваторе","Италия","Специалист по защите."]
+] as const;
+
+async function schema(db: D1Database) {
+  const statements = [
+    "CREATE TABLE IF NOT EXISTS clubs (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, owner_username TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))",
+    "CREATE TABLE IF NOT EXISTS club_members (fighter_id INTEGER PRIMARY KEY, club_id INTEGER NOT NULL, username TEXT NOT NULL UNIQUE, role TEXT NOT NULL DEFAULT 'member', joined_at TEXT DEFAULT (datetime('now')))",
+    "CREATE TABLE IF NOT EXISTS club_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')))",
+    "CREATE TABLE IF NOT EXISTS club_invites (id INTEGER PRIMARY KEY AUTOINCREMENT, club_id INTEGER NOT NULL, from_username TEXT NOT NULL, to_username TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')), UNIQUE(club_id,to_username,status))",
+    "CREATE TABLE IF NOT EXISTS club_point_awards (broadcast_id INTEGER NOT NULL, fighter_id INTEGER NOT NULL, club_id INTEGER NOT NULL, points INTEGER NOT NULL DEFAULT 2, created_at TEXT DEFAULT (datetime('now')), PRIMARY KEY(broadcast_id,fighter_id))",
+    "CREATE TABLE IF NOT EXISTS bout_seconds (bout_id INTEGER NOT NULL, fighter_id INTEGER NOT NULL, second_key TEXT NOT NULL, username TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')), PRIMARY KEY(bout_id,fighter_id))",
+    "CREATE TABLE IF NOT EXISTS journalism_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, section TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, image_url TEXT, author TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')))",
+    "CREATE TABLE IF NOT EXISTS press_conferences (id INTEGER PRIMARY KEY AUTOINCREMENT, broadcast_id INTEGER NOT NULL, scheduled_at TEXT, status TEXT NOT NULL DEFAULT 'scheduled', created_by TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')), opened_at TEXT, closed_at TEXT)",
+    "CREATE TABLE IF NOT EXISTS press_conference_fighters (conference_id INTEGER NOT NULL, fighter_id INTEGER NOT NULL, PRIMARY KEY(conference_id,fighter_id))",
+    "CREATE TABLE IF NOT EXISTS press_conference_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, conference_id INTEGER NOT NULL, username TEXT NOT NULL, fighter_id INTEGER, kind TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))"
+  ];
+  for (const sql of statements) await db.prepare(sql).run();
+}
+
+export async function handleFeatures(path: string, env: Env, username: string, admin: boolean, body: any): Promise<Response | null> {
+  if (!path.startsWith("/api/features/")) return null;
+  const db = env.DB;
+  await schema(db);
+  const needAdmin = () => { if (!admin) throw new Error("forbidden"); };
+  const me = async () => {
+    const row = await db.prepare("SELECT u.fighter_id,f.name AS fighter_name FROM users u LEFT JOIN fighters f ON f.id=u.fighter_id WHERE u.username=?").bind(username).first<any>();
+    if (!row?.fighter_id) throw new Error("Сначала выберите бойца");
+    return row;
+  };
+  try {
+    switch (path) {
+      case "/api/features/state": {
+        const clubs = (await db.prepare("SELECT c.*,COUNT(m.fighter_id) AS members FROM clubs c LEFT JOIN club_members m ON m.club_id=c.id GROUP BY c.id ORDER BY c.points DESC,c.name").all()).results;
+        const members = (await db.prepare("SELECT m.*,f.name,f.img,f.record,c.name AS club_name FROM club_members m JOIN fighters f ON f.id=m.fighter_id JOIN clubs c ON c.id=m.club_id ORDER BY c.name,f.name").all()).results;
+        const requests = admin ? (await db.prepare("SELECT r.*,f.name AS fighter_name FROM club_requests r JOIN fighters f ON f.id=r.fighter_id WHERE r.status='pending' ORDER BY r.id DESC").all()).results : [];
+        const myClub = await db.prepare("SELECT c.*,m.role FROM club_members m JOIN clubs c ON c.id=m.club_id WHERE m.username=?").bind(username).first<any>();
+        const invites = (await db.prepare("SELECT i.*,c.name AS club_name FROM club_invites i JOIN clubs c ON c.id=i.club_id WHERE i.to_username=? AND i.status='pending' ORDER BY i.id DESC").bind(username).all()).results;
+        const myBout = await db.prepare("SELECT b.id,b.a_id,b.b_id FROM users u JOIN bouts b ON (b.a_id=u.fighter_id OR b.b_id=u.fighter_id) WHERE u.username=? AND b.page=0 AND b.cancelled=0 AND b.winner_id IS NULL AND b.method IS NULL ORDER BY b.id DESC LIMIT 1").bind(username).first<any>();
+        const chosenSeconds = (await db.prepare("SELECT s.*,f.name AS fighter_name FROM bout_seconds s JOIN fighters f ON f.id=s.fighter_id ORDER BY s.bout_id DESC").all()).results;
+        const posts = (await db.prepare("SELECT * FROM journalism_posts ORDER BY id DESC LIMIT 100").all()).results;
+        const conferences = (await db.prepare("SELECT p.*,b.bout_id,b.tournament FROM press_conferences p JOIN broadcasts b ON b.id=p.broadcast_id ORDER BY p.id DESC LIMIT 30").all()).results;
+        const messages = (await db.prepare("SELECT * FROM press_conference_messages ORDER BY id").all()).results;
+        const selectedFighters = (await db.prepare("SELECT * FROM press_conference_fighters").all()).results;
+        return json({ clubs, members, requests, myClub, invites, myBout, seconds: seconds.map(([key,name,country,style])=>({key,name,country,style})), chosenSeconds, posts, conferences, messages, selectedFighters });
+      }
+      case "/api/features/club/request": {
+        const f = await me();
+        if (await db.prepare("SELECT 1 FROM club_members WHERE username=?").bind(username).first()) return bad("Ты уже состоишь в клубе");
+        const name = String(body.name || "").trim().replace(/\s+/g," ");
+        if (name.length < 3 || name.length > 32) return bad("Название клуба: от 3 до 32 символов");
+        if (await db.prepare("SELECT 1 FROM club_requests WHERE username=? AND status='pending'").bind(username).first()) return bad("Заявка уже отправлена");
+        if (await db.prepare("SELECT 1 FROM clubs WHERE name=? COLLATE NOCASE").bind(name).first()) return bad("Клуб с таким названием уже существует");
+        await db.prepare("INSERT INTO club_requests(username,fighter_id,name) VALUES(?,?,?)").bind(username,f.fighter_id,name).run();
+        await db.prepare("INSERT INTO notifications(text) VALUES(?)").bind("Заявка на создание клуба: "+name+" · @"+username).run();
+        return json({ok:true});
+      }
+      case "/api/features/club/request-review": {
+        needAdmin();
+        const id=Number(body.id), action=String(body.action||"");
+        const req=await db.prepare("SELECT * FROM club_requests WHERE id=? AND status='pending'").bind(id).first<any>();
+        if (!req || !["accept","reject"].includes(action)) return bad("Заявка не найдена");
+        if (action==="accept") {
+          const existing=await db.prepare("SELECT 1 FROM club_members WHERE username=? OR fighter_id=?").bind(req.username,req.fighter_id).first();
+          if (existing) return bad("Заявитель уже состоит в клубе");
+          await db.batch([
+            db.prepare("INSERT INTO clubs(name,owner_username) VALUES(?,?)").bind(req.name,req.username),
+            db.prepare("INSERT INTO club_members(fighter_id,club_id,username,role) VALUES(?,(SELECT id FROM clubs WHERE name=?),?,'owner')").bind(req.fighter_id,req.name,req.username),
+            db.prepare("UPDATE club_requests SET status='accepted' WHERE id=?").bind(id)
+          ]);
+        } else await db.prepare("UPDATE club_requests SET status='rejected' WHERE id=?").bind(id).run();
+        return json({ok:true});
+      }
+      case "/api/features/club/invite": {
+        const f=await me(), target=String(body.username||"").replace(/^@/,"").trim().toLowerCase();
+        const club=await db.prepare("SELECT c.*,m.role FROM club_members m JOIN clubs c ON c.id=m.club_id WHERE m.username=?").bind(username).first<any>();
+        if (!club || club.owner_username!==username) return bad("Приглашать может только владелец клуба");
+        if (!target || target===username) return bad("Укажи другого игрока");
+        if (Number((await db.prepare("SELECT COUNT(*) AS n FROM club_members WHERE club_id=?").bind(club.id).first<any>())?.n)>=3) return bad("В клубе уже максимум 3 бойца");
+        const u=await db.prepare("SELECT fighter_id FROM users WHERE username=?").bind(target).first<any>();
+        if (!u?.fighter_id) return bad("Игрок ещё не выбрал бойца");
+        if (await db.prepare("SELECT 1 FROM club_members WHERE username=? OR fighter_id=?").bind(target,u.fighter_id).first()) return bad("Игрок уже состоит в клубе");
+        await db.prepare("INSERT INTO club_invites(club_id,from_username,to_username) VALUES(?,?,?)").bind(club.id,username,target).run();
+        return json({ok:true});
+      }
+      case "/api/features/club/invite-answer": {
+        const id=Number(body.id), action=String(body.action||"");
+        const invite=await db.prepare("SELECT * FROM club_invites WHERE id=? AND to_username=? AND status='pending'").bind(id,username).first<any>();
+        if (!invite || !["accept","reject"].includes(action)) return bad("Приглашение не найдено");
+        if (action==="accept") {
+          const f=await me();
+          if (await db.prepare("SELECT 1 FROM club_members WHERE username=? OR fighter_id=?").bind(username,f.fighter_id).first()) return bad("Ты уже состоишь в клубе");
+          const count=Number((await db.prepare("SELECT COUNT(*) AS n FROM club_members WHERE club_id=?").bind(invite.club_id).first<any>())?.n||0);
+          if (count>=3) return bad("В клубе больше нет мест");
+          await db.prepare("INSERT INTO club_members(fighter_id,club_id,username) VALUES(?,?,?)").bind(f.fighter_id,invite.club_id,username).run();
+        }
+        await db.prepare("UPDATE club_invites SET status=? WHERE id=?").bind(action==="accept"?"accepted":"rejected",id).run();
+        return json({ok:true});
+      }
+      case "/api/features/club/leave": {
+        const club=await db.prepare("SELECT c.*,m.fighter_id,m.role FROM club_members m JOIN clubs c ON c.id=m.club_id WHERE m.username=?").bind(username).first<any>();
+        if (!club) return bad("Ты не состоишь в клубе");
+        if (club.role==="owner") return bad("Владелец должен передать клуб или закрыть его через администратора");
+        await db.prepare("DELETE FROM club_members WHERE username=?").bind(username).run();
+        return json({ok:true});
+      }
+      case "/api/features/club/kick": {
+        const club=await db.prepare("SELECT c.id,c.owner_username FROM clubs c JOIN club_members m ON m.club_id=c.id WHERE m.username=?").bind(username).first<any>();
+        const target=String(body.username||"").replace(/^@/,"").trim().toLowerCase();
+        if (!club || club.owner_username!==username || !target || target===username) return bad("Недоступно");
+        await db.prepare("DELETE FROM club_members WHERE club_id=? AND username=? AND role!='owner'").bind(club.id,target).run();
+        return json({ok:true});
+      }
+      case "/api/features/seconds/select": {
+        const f=await me(), boutId=Number(body.bout_id), key=String(body.second_key||"");
+        if (!seconds.some(x=>x[0]===key)) return bad("Выбери секунданта из списка");
+        const bout=await db.prepare("SELECT * FROM bouts WHERE id=? AND page=0 AND cancelled=0 AND winner_id IS NULL AND method IS NULL AND (a_id=? OR b_id=?)").bind(boutId,f.fighter_id,f.fighter_id).first<any>();
+        if (!bout) return bad("Этот бой тебе не назначен");
+        if (!await db.prepare("SELECT 1 FROM club_members WHERE fighter_id=?").bind(f.fighter_id).first()) return bad("Секунданта можно выбрать только участнику клуба");
+        const opponent=bout.a_id===f.fighter_id?bout.b_id:bout.a_id;
+        if (await db.prepare("SELECT 1 FROM bout_seconds WHERE bout_id=? AND fighter_id=?").bind(boutId,opponent).first()) return bad("Соперник уже выбрал секунданта");
+        await db.prepare("INSERT INTO bout_seconds(bout_id,fighter_id,second_key,username) VALUES(?,?,?,?) ON CONFLICT(bout_id,fighter_id) DO UPDATE SET second_key=excluded.second_key,username=excluded.username").bind(boutId,f.fighter_id,key,username).run();
+        return json({ok:true});
+      }
+      case "/api/features/journal/create": {
+        needAdmin();
+        const section=String(body.section||""), title=String(body.title||"").trim(), text=String(body.text||"").trim(), image=String(body.image_url||"").trim();
+        if (!["news","interview","challenge"].includes(section) || !title || !text || title.length>120 || text.length>10000 || image.length>1000) return bad("Проверь заголовок, раздел и текст");
+        await db.prepare("INSERT INTO journalism_posts(section,title,text,image_url,author) VALUES(?,?,?,?,?)").bind(section,title,text,image||null,username).run();
+        return json({ok:true});
+      }
+      case "/api/features/journal/update": {
+        needAdmin();
+        const id=Number(body.id), title=String(body.title||"").trim(), text=String(body.text||"").trim(), image=String(body.image_url||"").trim();
+        if (!id || !title || !text || title.length>120 || text.length>10000 || image.length>1000) return bad("Проверь заголовок и текст");
+        await db.prepare("UPDATE journalism_posts SET title=?,text=?,image_url=?,updated_at=datetime('now') WHERE id=?").bind(title,text,image||null,id).run();
+        return json({ok:true});
+      }
+      case "/api/features/journal/delete": {
+        needAdmin();
+        await db.prepare("DELETE FROM journalism_posts WHERE id=?").bind(Number(body.id)).run();
+        return json({ok:true});
+      }
+      case "/api/features/press/create": {
+        needAdmin();
+        const broadcastId=Number(body.broadcast_id), at=body.scheduled_at?new Date(body.scheduled_at).toISOString():null;
+        const b=await db.prepare("SELECT id FROM broadcasts WHERE id=?").bind(broadcastId).first();
+        const fighters=Array.isArray(body.fighter_ids)?[...new Set(body.fighter_ids.map(Number))]:[];
+        if (!b || fighters.length!==2 || fighters.some(x=>!Number.isInteger(x))) return bad("Выбери трансляцию и двух бойцов");
+        const id=await db.prepare("INSERT INTO press_conferences(broadcast_id,scheduled_at,status,created_by) VALUES(?,?,'scheduled',?)").bind(broadcastId,at,username).run();
+        const confId=Number(id.meta.last_row_id);
+        for (const fighterId of fighters) await db.prepare("INSERT INTO press_conference_fighters(conference_id,fighter_id) VALUES(?,?)").bind(confId,fighterId).run();
+        return json({ok:true,id:confId});
+      }
+      case "/api/features/press/open":
+      case "/api/features/press/close": {
+        needAdmin();
+        const id=Number(body.id), open=path.endsWith("/open");
+        const row=await db.prepare("SELECT status FROM press_conferences WHERE id=?").bind(id).first<any>();
+        if (!row || (open && row.status==="closed") || (!open && row.status!=="open")) return bad("Пресс-конференция недоступна");
+        await db.prepare("UPDATE press_conferences SET status=?,opened_at=CASE WHEN ?=1 THEN datetime('now') ELSE opened_at END,closed_at=CASE WHEN ?=1 THEN NULL ELSE datetime('now') END WHERE id=?").bind(open?"open":"closed",open?1:0,open?1:0,id).run();
+        return json({ok:true});
+      }
+      case "/api/features/press/message": {
+        const f=await me(), id=Number(body.id), text=String(body.text||"").trim();
+        if (!text || text.length>1500) return bad("Сообщение должно быть до 1500 символов");
+        const conf=await db.prepare("SELECT status FROM press_conferences WHERE id=?").bind(id).first<any>();
+        if (!conf || conf.status!=="open") return bad("Приём сообщений закрыт");
+        const selected=await db.prepare("SELECT 1 FROM press_conference_fighters WHERE conference_id=? AND fighter_id=?").bind(id,f.fighter_id).first();
+        if (!selected) return bad("Твой боец не участвует в этой пресс-конференции");
+        await db.prepare("INSERT INTO press_conference_messages(conference_id,username,fighter_id,kind,text) VALUES(?,?,?,'fighter',?)").bind(id,username,f.fighter_id,text).run();
+        return json({ok:true});
+      }
+      case "/api/features/press/question": {
+        needAdmin();
+        const id=Number(body.id), text=String(body.text||"").trim();
+        if (!text || text.length>1500) return bad("Вопрос должен быть до 1500 символов");
+        const conf=await db.prepare("SELECT id FROM press_conferences WHERE id=?").bind(id).first();
+        if (!conf) return bad("Пресс-конференция не найдена");
+        await db.prepare("INSERT INTO press_conference_messages(conference_id,username,kind,text) VALUES(?,?,'admin',?)").bind(id,username,text).run();
+        return json({ok:true});
+      }
+      default: return bad("Not found",404);
+    }
+  } catch (error:any) {
+    return bad(error.message==="forbidden"?"Недоступно":String(error.message),error.message==="forbidden"?403:500);
+  }
+}

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, connectWs, money, tgUser } from "./api";
 import Fight from "./Fight";
 import { BroadcastsTab, StatisticsTab } from "./Broadcasts";
+import { ClubsTab, JournalismTab } from "./Features";
 
 const DIV: Record<string, string> = { light: "Лёгкий вес", middle: "Средний вес", heavy: "Тяжёлый вес" };
 const SHOP: Record<string, [string, number][]> = {
@@ -22,7 +23,8 @@ export default function App() {
   const [invite, setInvite] = useState<any>(null);
   const [match, setMatch] = useState<any>(null);
 
-  const load = () => api("/state").then(s => {
+  const load = () => Promise.all([api("/state"),api("/features/state")]).then(([s,features]) => {
+    s.features = features;
     setSt(s);
     if (s.bonus) setSheet(
       <>
@@ -124,6 +126,8 @@ export default function App() {
             <div>
               <h2 style={{ fontSize: 20 }}>{my.name}</h2>
               <div className="mut">@{my.owner} · {divTitle(my.div)}</div>
+              {st.features?.myClub&&<div className="mut">Клуб: {st.features.myClub.name}</div>}
+              {st.features?.chosenSeconds?.find((q:any)=>q.fighter_id===my.id&&q.bout_id===st.features?.myBout?.id)&&<div className="mut">Секундант: {st.features.seconds.find((q:any)=>q.key===st.features.chosenSeconds.find((z:any)=>z.fighter_id===my.id&&z.bout_id===st.features.myBout.id)?.second_key)?.name}</div>}
               <div style={{ marginTop: 6 }}>
                 <span className="pill">{my.record}</span>
                 <span className="pill">{my.champion ? "Чемпион" : "#" + my.rank}</span>
@@ -244,6 +248,8 @@ export default function App() {
     camp: <WeightCampTab st={st} my={my} load={load} />,
     broadcasts: <BroadcastsTab st={st} call={call} setSheet={setSheet} load={load} />,
     stats: <StatisticsTab st={st} call={call} setSheet={setSheet} />,
+    clubs: <ClubsTab st={st} call={call} setSheet={setSheet} />,
+    journalism: <JournalismTab st={st} call={call} setSheet={setSheet} />,
 
     fighters: (
       <div className="card">
@@ -275,7 +281,7 @@ export default function App() {
       <Header st={st} my={my} />
       <div className="wrap">{screens[tab]}</div>
       <nav>
-        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["broadcasts", "Трансляции"], ["stats", "Статистика"], ["camp", "Весогонка"], ["training", "Тренировка"], ["fighters", "Бойцы"], ["more", "Ещё"]]
+        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["broadcasts", "Трансляции"], ["clubs", "Клубы"], ["journalism", "Журналистика"], ["stats", "Статистика"], ["camp", "Весогонка"], ["training", "Тренировка"], ["fighters", "Бойцы"], ["more", "Ещё"]]
           .map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}
       </nav>
 

@@ -1,5 +1,6 @@
 import { Env, getUser, tg } from "./auth";
 import { SEED } from "./fighters";
+import { handleFeatures } from "./features";
 export { FightRoom } from "./room";
 
 const json = (d: unknown, s = 200) =>
@@ -84,6 +85,8 @@ export default {
       const roleRow = await db.prepare("SELECT role FROM admin_roles WHERE username=?").bind(me.username).first<any>();
       role = roleRow?.role || null;
       admin = role === "owner" || role === "chief_admin" || role === "admin";
+      const featureResponse = await handleFeatures(path, env, me.username, admin, body);
+      if (featureResponse) return featureResponse;
       switch (path) {
         case "/api/state": {
           await db.prepare(

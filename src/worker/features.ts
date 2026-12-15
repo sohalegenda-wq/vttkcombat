@@ -22,6 +22,7 @@ function schema(db: D1Database): Promise<void> {
   if (!schemaReady) schemaReady = (async () => {
   const statements = [
     "CREATE TABLE IF NOT EXISTS clubs (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, owner_username TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))",
+    "CREATE UNIQUE INDEX IF NOT EXISTS clubs_name_nocase ON clubs(name COLLATE NOCASE)",
     "CREATE TABLE IF NOT EXISTS club_members (fighter_id INTEGER PRIMARY KEY, club_id INTEGER NOT NULL, username TEXT NOT NULL UNIQUE, role TEXT NOT NULL DEFAULT 'member', joined_at TEXT DEFAULT (datetime('now')))",
     "CREATE TABLE IF NOT EXISTS club_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')))",
     "CREATE TABLE IF NOT EXISTS club_invites (id INTEGER PRIMARY KEY AUTOINCREMENT, club_id INTEGER NOT NULL, from_username TEXT NOT NULL, to_username TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')), UNIQUE(club_id,to_username,status))",
@@ -152,14 +153,14 @@ export async function handleFeatures(path: string, env: Env, username: string, a
       case "/api/features/journal/create": {
         needAdmin();
         const section=String(body.section||""), title=String(body.title||"").trim(), text=String(body.text||"").trim(), image=String(body.image_url||"").trim();
-        if (!["news","interview","challenge"].includes(section) || !title || !text || title.length>120 || text.length>10000 || image.length>1000) return bad("Проверь заголовок, раздел и текст");
+        if (!["news","interview","challenge"].includes(section) || !title || !text || title.length>120 || text.length>10000 || image.length>1000 || (image && !/^https?:\\/\\//i.test(image))) return bad("Проверь заголовок, раздел, ссылку на фото и текст");
         await db.prepare("INSERT INTO journalism_posts(section,title,text,image_url,author) VALUES(?,?,?,?,?)").bind(section,title,text,image||null,username).run();
         return json({ok:true});
       }
       case "/api/features/journal/update": {
         needAdmin();
         const id=Number(body.id), title=String(body.title||"").trim(), text=String(body.text||"").trim(), image=String(body.image_url||"").trim();
-        if (!id || !title || !text || title.length>120 || text.length>10000 || image.length>1000) return bad("Проверь заголовок и текст");
+        if (!id || !title || !text || title.length>120 || text.length>10000 || image.length>1000 || (image && !/^https?:\\/\\//i.test(image))) return bad("Проверь заголовок, ссылку на фото и текст");
         await db.prepare("UPDATE journalism_posts SET title=?,text=?,image_url=?,updated_at=datetime('now') WHERE id=?").bind(title,text,image||null,id).run();
         return json({ok:true});
       }

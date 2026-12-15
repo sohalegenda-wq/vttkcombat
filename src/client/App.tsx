@@ -455,7 +455,6 @@ function ItemsSheet({ items, st, call }: any) {
 function CardTab({ st, call, setSheet, byId }: any) {
   const [page, setPage] = useState(0);
   const bouts = st.bouts.filter((b: any) => b.page === page);
-  const my = st.fighters.find((f: any) => f.id === st.user?.fighter_id);
   const addBout = () => setSheet(
     <>
       <h3>Новый бой</h3>

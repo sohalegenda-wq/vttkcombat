@@ -45,7 +45,7 @@ export async function handleFeatures(path: string, env: Env, username: string, a
   await schema(db);
   const needAdmin = () => { if (!admin) throw new Error("forbidden"); };
   const me = async () => {
-    const row = await db.prepare("SELECT u.fighter_id,f.name AS fighter_name FROM users u LEFT JOIN fighters f ON f.id=u.fighter_id WHERE u.username=?").bind(username).first<any>();
+    const row = await db.prepare("SELECT u.fighter_id,f.name AS fighter_name FROM users u JOIN fighters f ON f.id=u.fighter_id WHERE u.username=? AND f.owner=?").bind(username,username).first<any>();
     if (!row?.fighter_id) throw new Error("Сначала выберите бойца");
     return row;
   };
@@ -82,14 +82,17 @@ export async function handleFeatures(path: string, env: Env, username: string, a
         const req=await db.prepare("SELECT * FROM club_requests WHERE id=? AND status='pending'").bind(id).first<any>();
         if (!req || !["accept","reject"].includes(action)) return bad("Заявка не найдена");
         if (action==="accept") {
+          const current=await db.prepare("SELECT 1 FROM users u JOIN fighters f ON f.id=u.fighter_id WHERE u.username=? AND u.fighter_id=? AND f.owner=?").bind(req.username,req.fighter_id,req.username).first();
           const existing=await db.prepare("SELECT 1 FROM club_members WHERE username=? OR fighter_id=?").bind(req.username,req.fighter_id).first();
-          if (existing) return bad("Заявитель уже состоит в клубе");
+          if (!current || existing) return bad("Заявка устарела: боец уже изменён или состоит в клубе");
           await db.batch([
             db.prepare("INSERT INTO clubs(name,owner_username) VALUES(?,?)").bind(req.name,req.username),
             db.prepare("INSERT INTO club_members(fighter_id,club_id,username,role) VALUES(?,(SELECT id FROM clubs WHERE name=?),?,'owner')").bind(req.fighter_id,req.name,req.username),
             db.prepare("UPDATE club_requests SET status='accepted' WHERE id=?").bind(id)
           ]);
         } else await db.prepare("UPDATE club_requests SET status='rejected' WHERE id=?").bind(id).run();
+        const requester=await db.prepare("SELECT tg_id FROM users WHERE username=?").bind(req.username).first<any>();
+        if(requester?.tg_id) await tg(env,"sendMessage",{chat_id:requester.tg_id,text:action==="accept"?"Заявка на создание клуба «"+req.name+"» одобрена. Ты владелец клуба.":"Заявка на создание клуба «"+req.name+"» отклонена."});
         return json({ok:true});
       }
       case "/api/features/club/invite": {
@@ -101,6 +104,7 @@ export async function handleFeatures(path: string, env: Env, username: string, a
         const u=await db.prepare("SELECT fighter_id FROM users WHERE username=?").bind(target).first<any>();
         if (!u?.fighter_id) return bad("Игрок ещё не выбрал бойца");
         if (await db.prepare("SELECT 1 FROM club_members WHERE username=? OR fighter_id=?").bind(target,u.fighter_id).first()) return bad("Игрок уже состоит в клубе");
+        if(await db.prepare("SELECT 1 FROM club_invites WHERE club_id=? AND to_username=? AND status='pending'").bind(club.id,target).first()) return bad("Приглашение уже отправлено");
         await db.prepare("INSERT INTO club_invites(club_id,from_username,to_username) VALUES(?,?,?)").bind(club.id,username,target).run();
         const targetUser=await db.prepare("SELECT tg_id FROM users WHERE username=?").bind(target).first<any>();
         if(targetUser?.tg_id) await tg(env,"sendMessage",{chat_id:targetUser.tg_id,text:"Тебя пригласили в клуб «"+club.name+"» VTTK KOMBAT. Открой приложение, чтобы принять или отклонить приглашение."});

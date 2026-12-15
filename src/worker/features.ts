@@ -174,14 +174,14 @@ export async function handleFeatures(path: string, env: Env, username: string, a
       case "/api/features/journal/create": {
         needAdmin();
         const section=String(body.section||""), title=String(body.title||"").trim(), text=String(body.text||"").trim(), image=String(body.image_url||"").trim();
-        if (!["news","interview","challenge"].includes(section) || !title || !text || title.length>120 || text.length>10000 || image.length>1000 || (image && !/^https?:\\/\\//i.test(image))) return bad("Проверь заголовок, раздел, ссылку на фото и текст");
+        if (!["news","interview","challenge"].includes(section) || !title || !text || title.length>120 || text.length>10000 || image.length>1000 || (image && !/^https?:\/\/i.test(image))) return bad("Проверь заголовок, раздел, ссылку на фото и текст");
         await db.prepare("INSERT INTO journalism_posts(section,title,text,image_url,author) VALUES(?,?,?,?,?)").bind(section,title,text,image||null,username).run();
         return json({ok:true});
       }
       case "/api/features/journal/update": {
         needAdmin();
         const id=Number(body.id), title=String(body.title||"").trim(), text=String(body.text||"").trim(), image=String(body.image_url||"").trim();
-        if (!id || !title || !text || title.length>120 || text.length>10000 || image.length>1000 || (image && !/^https?:\\/\\//i.test(image))) return bad("Проверь заголовок, ссылку на фото и текст");
+        if (!id || !title || !text || title.length>120 || text.length>10000 || image.length>1000 || (image && !/^https?:\/\/i.test(image))) return bad("Проверь заголовок, ссылку на фото и текст");
         await db.prepare("UPDATE journalism_posts SET title=?,text=?,image_url=?,updated_at=datetime('now') WHERE id=?").bind(title,text,image||null,id).run();
         return json({ok:true});
       }

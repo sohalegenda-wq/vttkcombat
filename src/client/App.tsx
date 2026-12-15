@@ -23,7 +23,8 @@ export default function App() {
   const [invite, setInvite] = useState<any>(null);
   const [match, setMatch] = useState<any>(null);
 
-  const load = () => Promise.all([api("/state"),api("/features/state").catch((e:any)=>({error:e.message,clubs:[],members:[],requests:[],invites:[],myClub:null,myBout:null,seconds:[],chosenSeconds:[],posts:[],conferences:[],messages:[],selectedFighters:[]}))]).then(([s,features]) => {
+  const load = () => api("/state").then(async s => {
+    const features = await api("/features/state").catch((e:any)=>({error:e.message,clubs:[],members:[],requests:[],invites:[],myClub:null,myBout:null,seconds:[],chosenSeconds:[],posts:[],conferences:[],messages:[],selectedFighters:[]}));
     s.features = features;
     setSt(s);
     if (s.bonus) setSheet(

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
+import { PressConferencePanel } from "./Features";
 
 const dateText = (value: string) => value ? new Date(value).toLocaleString("ru-RU", { dateStyle: "medium", timeStyle: "short" }) : "Время не указано";
 const clock = (seconds: number) => {
@@ -9,7 +10,8 @@ const clock = (seconds: number) => {
 const elapsed = (round: any, now: number) => Number(round?.elapsed_seconds || 0) +
   (round?.timer_running && round?.timer_started_at ? Math.max(0, Math.floor((now - Date.parse(round.timer_started_at.replace(" ", "T") + "Z")) / 1000)) : 0);
 
-export function BroadcastsTab({ st, call, setSheet }: any) {
+export function BroadcastsTab({ st, call, setSheet, load }: any) {
+  const [actionStatus,setActionStatus] = useState<Record<number,string>>({});
   const [now, setNow] = useState(Date.now());
   const [expanded, setExpanded] = useState<number | null>(null);
   const [roundView, setRoundView] = useState<Record<number, number>>({});
@@ -51,10 +53,10 @@ export function BroadcastsTab({ st, call, setSheet }: any) {
       call("/broadcast/create",{bout_id:Number(v("broadcastBout")),scheduled_at:date.toISOString(),rounds:Number(v("broadcastRounds")),is_title:Number(v("broadcastTitle")),tournament:v("broadcastTournament")});
     }}>Опубликовать</button>
   </>);
-  if (!broadcasts.length) return <div className="card">
+  if (!broadcasts.length) return <><div className="card">
     <h2>Трансляции</h2><p className="mut">Пока нет трансляций</p>
     {st.admin && <button className="btn" onClick={create}>Добавить бой</button>}
-  </div>;
+  </div><PressConferencePanel st={st} call={call} setSheet={setSheet}/></>;
   return <>
     <div className="admin-head"><div><div className="mut">VTTK KOMBAT</div><h3>Трансляции</h3></div>{st.admin && <button className="btn" style={{width:"auto",margin:0}} onClick={create}>Добавить бой</button>}</div>
     {broadcasts.map((item: any) => {
@@ -106,7 +108,7 @@ export function BroadcastsTab({ st, call, setSheet }: any) {
           {st.admin&&<div style={{marginTop:12}}>
             <label>Действие раунда {active?.round_number||1}</label>
             <textarea id={"broadcastAction"+item.id} rows={2} placeholder="Опишите действие бойцов"/>
-            <button className="btn" onClick={()=>{const el=document.getElementById("broadcastAction"+item.id) as HTMLTextAreaElement;const text=el.value.trim();if(text) call("/broadcast/event",{id:item.id,text});}}>Добавить действие</button>
+            <button className="btn" onClick={async()=>{const el=document.getElementById("broadcastAction"+item.id) as HTMLTextAreaElement;const text=el.value.trim();if(!text||el.disabled)return;el.disabled=true;try{await api("/broadcast/event",{id:item.id,text});el.value="";setActionStatus(v=>({...v,[item.id]:"Действие добавлено"}));await load?.();}catch(e:any){setActionStatus(v=>({...v,[item.id]:e.message||"Не удалось добавить действие"}));}finally{el.disabled=false;}}}>Добавить действие</button>{actionStatus[item.id]&&<p className={actionStatus[item.id]==="Действие добавлено"?"ok":"bd"}>{actionStatus[item.id]}</p>}
             <div className="row"><button className="btn gray" onClick={()=>call("/broadcast/round/end",{id:item.id})}>Закончить раунд</button><button className="btn" onClick={()=>call("/broadcast/round/next",{id:item.id})}>Начать следующий раунд</button></div>
             <button className="btn sec" onClick={()=>setSheet(<><h3>Завершить бой</h3><label>Победитель</label><select id={"finishWinner"+item.id}><option value={a.id}>{a.name}</option><option value={c.id}>{c.name}</option><option value="draw">Ничья</option></select><label>Способ победы</label><select id={"finishMethod"+item.id}>{["KO","TKO","SUB","DEC","DQ","DRAW"].map(x=><option key={x}>{x}</option>)}</select><label>Раунд завершения</label><select id={"finishRound"+item.id}>{Array.from({length:item.rounds},(_,i)=>i+1).map(x=><option key={x}>{x}</option>)}</select><label>Минута / время</label><input id={"finishMinute"+item.id} placeholder="2:38"/><button className="btn" onClick={()=>{const winner=(document.getElementById("finishWinner"+item.id) as HTMLSelectElement).value;const method=(document.getElementById("finishMethod"+item.id) as HTMLSelectElement).value;call("/broadcast/finish",{id:item.id,winner_id:winner==="draw"?null:Number(winner),method:method==="DRAW"?"DRAW":method,finish_round:Number((document.getElementById("finishRound"+item.id) as HTMLSelectElement).value),finish_minute:(document.getElementById("finishMinute"+item.id) as HTMLInputElement).value});}}>Сохранить итог</button></>)}>Завершить бой</button>
           </div>}
@@ -122,6 +124,7 @@ export function BroadcastsTab({ st, call, setSheet }: any) {
         {done&&<button className="btn gray" onClick={()=>setSheet(<><h3>Удалить бой из трансляций?</h3><button className="btn red" onClick={()=>call("/broadcast/delete",{id:item.id})}>Удалить</button></>)}>Удалить бой</button>}
       </article>;
     })}
+    <PressConferencePanel st={st} call={call} setSheet={setSheet}/>
   </>;
 }
 

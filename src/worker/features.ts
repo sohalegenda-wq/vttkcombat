@@ -1,4 +1,4 @@
-import type { Env } from "./auth";
+import { Env, tg } from "./auth";
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 const bad = (message: string, status = 400) => json({ error: message }, status);
@@ -102,6 +102,8 @@ export async function handleFeatures(path: string, env: Env, username: string, a
         if (!u?.fighter_id) return bad("Игрок ещё не выбрал бойца");
         if (await db.prepare("SELECT 1 FROM club_members WHERE username=? OR fighter_id=?").bind(target,u.fighter_id).first()) return bad("Игрок уже состоит в клубе");
         await db.prepare("INSERT INTO club_invites(club_id,from_username,to_username) VALUES(?,?,?)").bind(club.id,username,target).run();
+        const targetUser=await db.prepare("SELECT tg_id FROM users WHERE username=?").bind(target).first<any>();
+        if(targetUser?.tg_id) await tg(env,"sendMessage",{chat_id:targetUser.tg_id,text:"Тебя пригласили в клуб «"+club.name+"» VTTK KOMBAT. Открой приложение, чтобы принять или отклонить приглашение."});
         return json({ok:true});
       }
       case "/api/features/club/invite-answer": {

@@ -16,30 +16,9 @@ const seconds = [
   ["diego","Диего Сальваторе","Италия","Специалист по защите."]
 ] as const;
 
-async function schema(db: D1Database): Promise<void> {
-  const statements = [
-    "CREATE TABLE IF NOT EXISTS clubs (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, owner_username TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))",
-    "CREATE UNIQUE INDEX IF NOT EXISTS clubs_name_nocase ON clubs(name COLLATE NOCASE)",
-    "CREATE TABLE IF NOT EXISTS club_members (fighter_id INTEGER PRIMARY KEY, club_id INTEGER NOT NULL, username TEXT NOT NULL UNIQUE, role TEXT NOT NULL DEFAULT 'member', joined_at TEXT DEFAULT (datetime('now')))",
-    "CREATE TABLE IF NOT EXISTS club_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')))",
-    "CREATE TABLE IF NOT EXISTS club_invites (id INTEGER PRIMARY KEY AUTOINCREMENT, club_id INTEGER NOT NULL, from_username TEXT NOT NULL, to_username TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')), UNIQUE(club_id,to_username,status))",
-    "CREATE TABLE IF NOT EXISTS club_point_awards (bout_id INTEGER NOT NULL, fighter_id INTEGER NOT NULL, club_id INTEGER NOT NULL, points INTEGER NOT NULL DEFAULT 2, created_at TEXT DEFAULT (datetime('now')), PRIMARY KEY(bout_id,fighter_id))",
-    "CREATE TRIGGER IF NOT EXISTS club_points_after_award AFTER INSERT ON club_point_awards BEGIN UPDATE clubs SET points=points+NEW.points WHERE id=NEW.club_id; END",
-    "CREATE TRIGGER IF NOT EXISTS club_member_limit BEFORE INSERT ON club_members WHEN (SELECT COUNT(*) FROM club_members WHERE club_id=NEW.club_id)>=3 BEGIN SELECT RAISE(ABORT,'В клубе максимум три бойца'); END",
-    "CREATE TABLE IF NOT EXISTS bout_seconds (bout_id INTEGER NOT NULL, fighter_id INTEGER NOT NULL, second_key TEXT NOT NULL, username TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')), PRIMARY KEY(bout_id,fighter_id))",
-    "CREATE UNIQUE INDEX IF NOT EXISTS bout_seconds_unique_choice ON bout_seconds(bout_id,second_key)",
-    "CREATE TABLE IF NOT EXISTS journalism_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, section TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, image_url TEXT, author TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')))",
-    "CREATE TABLE IF NOT EXISTS press_conferences (id INTEGER PRIMARY KEY AUTOINCREMENT, broadcast_id INTEGER NOT NULL, scheduled_at TEXT, status TEXT NOT NULL DEFAULT 'scheduled', created_by TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')), opened_at TEXT, closed_at TEXT)",
-    "CREATE TABLE IF NOT EXISTS press_conference_fighters (conference_id INTEGER NOT NULL, fighter_id INTEGER NOT NULL, PRIMARY KEY(conference_id,fighter_id))",
-    "CREATE TABLE IF NOT EXISTS press_conference_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, conference_id INTEGER NOT NULL, username TEXT NOT NULL, fighter_id INTEGER, kind TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))"
-  ];
-  for (const sql of statements) await db.prepare(sql).run();
-}
-
 export async function handleFeatures(path: string, env: Env, username: string, admin: boolean, body: any): Promise<Response | null> {
   if (!path.startsWith("/api/features/")) return null;
   const db = env.DB;
-  await schema(db);
   const needAdmin = () => { if (!admin) throw new Error("forbidden"); };
   const me = async () => {
     const row = await db.prepare("SELECT u.fighter_id,f.name AS fighter_name FROM users u JOIN fighters f ON f.id=u.fighter_id WHERE u.username=? AND f.owner=?").bind(username,username).first<any>();
@@ -236,10 +215,6 @@ export async function handleFeatures(path: string, env: Env, username: string, a
 }
 
 export async function awardClubWin(db: D1Database, boutId: number, fighterId: number) {
-  await db.prepare("CREATE TABLE IF NOT EXISTS clubs (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL UNIQUE,owner_username TEXT NOT NULL,points INTEGER NOT NULL DEFAULT 0,created_at TEXT DEFAULT (datetime('now')))").run();
-  await db.prepare("CREATE TABLE IF NOT EXISTS club_members (fighter_id INTEGER PRIMARY KEY,club_id INTEGER NOT NULL,username TEXT NOT NULL UNIQUE,role TEXT NOT NULL DEFAULT 'member',joined_at TEXT DEFAULT (datetime('now')))").run();
-  await db.prepare("CREATE TABLE IF NOT EXISTS club_point_awards (bout_id INTEGER NOT NULL,fighter_id INTEGER NOT NULL,club_id INTEGER NOT NULL,points INTEGER NOT NULL DEFAULT 2,created_at TEXT DEFAULT (datetime('now')),PRIMARY KEY(bout_id,fighter_id))").run();
-  await db.prepare("CREATE TRIGGER IF NOT EXISTS club_points_after_award AFTER INSERT ON club_point_awards BEGIN UPDATE clubs SET points=points+NEW.points WHERE id=NEW.club_id; END").run();
   const member=await db.prepare("SELECT club_id FROM club_members WHERE fighter_id=?").bind(fighterId).first<any>();
   if (!member) return;
   await db.prepare("INSERT OR IGNORE INTO club_point_awards(bout_id,fighter_id,club_id,points) VALUES(?,?,?,2)").bind(boutId,fighterId,member.club_id).run();

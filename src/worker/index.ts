@@ -1,6 +1,6 @@
 import { Env, getUser, tg } from "./auth";
 import { SEED } from "./fighters";
-import { handleFeatures } from "./features";
+import { awardClubWin, handleFeatures } from "./features";
 export { FightRoom } from "./room";
 
 const json = (d: unknown, s = 200) =>
@@ -228,16 +228,7 @@ export default {
               .bind(winner===""?null:Number(winner),method,finishRound,String(body.finish_minute).trim().slice(0,20),id),
             db.prepare("UPDATE broadcast_rounds SET elapsed_seconds=elapsed_seconds+CASE WHEN timer_running=1 AND timer_started_at IS NOT NULL THEN MAX(0,CAST((julianday('now')-julianday(timer_started_at))*86400 AS INTEGER)) ELSE 0 END,timer_started_at=NULL,timer_running=0,status='finished',ended_at=datetime('now') WHERE broadcast_id=? AND status='active'").bind(id)
           ]);
-          if (winner!=="") {
-            await db.prepare("CREATE TABLE IF NOT EXISTS clubs (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL UNIQUE,owner_username TEXT NOT NULL,points INTEGER NOT NULL DEFAULT 0,created_at TEXT DEFAULT (datetime('now')))").run();
-            await db.prepare("CREATE TABLE IF NOT EXISTS club_members (fighter_id INTEGER PRIMARY KEY,club_id INTEGER NOT NULL,username TEXT NOT NULL UNIQUE,role TEXT NOT NULL DEFAULT 'member',joined_at TEXT DEFAULT (datetime('now')))").run();
-            await db.prepare("CREATE TABLE IF NOT EXISTS club_point_awards (broadcast_id INTEGER NOT NULL,fighter_id INTEGER NOT NULL,club_id INTEGER NOT NULL,points INTEGER NOT NULL DEFAULT 2,created_at TEXT DEFAULT (datetime('now')),PRIMARY KEY(broadcast_id,fighter_id))").run();
-            const member=await db.prepare("SELECT club_id FROM club_members WHERE fighter_id=?").bind(Number(winner)).first<any>();
-            if (member) await db.batch([
-              db.prepare("INSERT OR IGNORE INTO club_point_awards(broadcast_id,fighter_id,club_id,points) VALUES(?,?,?,2)").bind(id,Number(winner),member.club_id),
-              db.prepare("UPDATE clubs SET points=points+2 WHERE id=? AND changes()=1").bind(member.club_id)
-            ]);
-          }
+          if (winner!=="") await awardClubWin(db,Number(b.bout_id),Number(winner));
           return json({ok:true});
         }
         case "/api/broadcast/delete": {
@@ -629,6 +620,7 @@ export default {
           }
           await db.prepare("DELETE FROM training_sessions WHERE fighter_id IN (?,?)").bind(W.id,L.id).run();
           await db.batch(ops);
+          if (!isDraw) await awardClubWin(db,Number(b.id),Number(body.winner));
           await db.prepare("UPDATE prediction_points SET points=points+1,earned=earned+1,updated_at=datetime('now') WHERE fighter_id IN (SELECT bettor_fighter_id FROM fight_predictions WHERE bout_id=? AND picked_fighter_id=?)").bind(body.id,body.winner).run();
           await db.prepare("UPDATE fight_predictions SET awarded=1 WHERE bout_id=?").bind(body.id).run();
           return json({ ok: true });

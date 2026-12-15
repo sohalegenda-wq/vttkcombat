@@ -158,7 +158,7 @@ export async function handleFeatures(path: string, env: Env, username: string, a
       }
       case "/api/features/press/create": {
         needAdmin();
-        const broadcastId=Number(body.broadcast_id), at=body.scheduled_at?new Date(body.scheduled_at).toISOString():null;
+        const broadcastId=Number(body.broadcast_id);
         const b=await db.prepare("SELECT id,bout_id FROM broadcasts WHERE id=?").bind(broadcastId).first<any>();
         const fighters=Array.isArray(body.fighter_ids)?[...new Set(body.fighter_ids.map(Number))]:[];
         if (!b || fighters.length!==2 || fighters.some(x=>!Number.isInteger(x))) return bad("Выбери трансляцию и двух разных бойцов");

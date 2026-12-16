@@ -22,6 +22,17 @@ const QUESTS: [string, string, number][] = [
 async function ensureSchema(db: D1Database, admins: string): Promise<void> {
 const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=2").first<any>().catch(() => null);
 if (ready) return;
+const previous = await db.prepare("SELECT version FROM app_schema_meta WHERE version=1").first<any>().catch(() => null);
+if (previous) {
+  await db.prepare("DROP TRIGGER IF EXISTS club_member_limit").run();
+  await db.prepare("CREATE TRIGGER club_member_limit BEFORE INSERT ON club_members WHEN (SELECT COUNT(*) FROM club_members WHERE club_id=NEW.club_id)>=5 BEGIN SELECT RAISE(ABORT,'В клубе максимум пять бойцов'); END").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS journalism_reactions (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, reaction TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')), UNIQUE(post_id,username))").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_journal_reactions_post ON journalism_reactions(post_id)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS journalism_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, text TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_journal_comments_post ON journalism_comments(post_id,id)").run();
+  await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (2)").run();
+  return;
+}
 
 await db.prepare("CREATE TABLE IF NOT EXISTS weight_categories (key TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))").run();
 await db.prepare("INSERT OR IGNORE INTO weight_categories(key,title) VALUES ('light','Лёгкий вес'),('middle','Средний вес'),('heavy','Тяжёлый вес')").run();

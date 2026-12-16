@@ -37,10 +37,12 @@ export async function handleFeatures(path: string, env: Env, username: string, a
         const myBout = await db.prepare("SELECT b.id,b.a_id,b.b_id FROM users u JOIN bouts b ON (b.a_id=u.fighter_id OR b.b_id=u.fighter_id) WHERE u.username=? AND b.page=0 AND b.cancelled=0 AND b.winner_id IS NULL AND b.method IS NULL ORDER BY b.id DESC LIMIT 1").bind(username).first<any>();
         const chosenSeconds = (await db.prepare("SELECT s.*,f.name AS fighter_name FROM bout_seconds s JOIN fighters f ON f.id=s.fighter_id ORDER BY s.bout_id DESC").all()).results;
         const posts = (await db.prepare("SELECT * FROM journalism_posts ORDER BY id DESC").all()).results;
+        const journalReactions = (await db.prepare("SELECT r.*,f.name AS fighter_name FROM journalism_reactions r JOIN fighters f ON f.id=r.fighter_id ORDER BY r.id").all()).results;
+        const journalComments = (await db.prepare("SELECT c.*,f.name AS fighter_name FROM journalism_comments c JOIN fighters f ON f.id=c.fighter_id ORDER BY c.id").all()).results;
         const conferences = (await db.prepare("SELECT p.*,b.bout_id,b.tournament FROM press_conferences p JOIN broadcasts b ON b.id=p.broadcast_id ORDER BY p.id DESC LIMIT 30").all()).results;
         const messages = (await db.prepare("SELECT * FROM press_conference_messages ORDER BY id").all()).results;
         const selectedFighters = (await db.prepare("SELECT * FROM press_conference_fighters").all()).results;
-        return json({ clubs, members, requests, myRequest, myClub, invites, myBout, seconds: seconds.map(([key,name,country,style])=>({key,name,country,style})), chosenSeconds, posts, conferences, messages, selectedFighters });
+        return json({ clubs, members, requests, myRequest, myClub, invites, myBout, seconds: seconds.map(([key,name,country,style])=>({key,name,country,style})), chosenSeconds, posts, journalReactions, journalComments, conferences, messages, selectedFighters });
       }
       case "/api/features/club/request": {
         const f = await me();
@@ -77,7 +79,7 @@ export async function handleFeatures(path: string, env: Env, username: string, a
         const club=await db.prepare("SELECT c.*,m.role FROM club_members m JOIN clubs c ON c.id=m.club_id WHERE m.username=?").bind(username).first<any>();
         if (!club || club.owner_username!==username) return bad("Приглашать может только владелец клуба");
         if (!target || target===username) return bad("Укажи другого игрока");
-        if (Number((await db.prepare("SELECT COUNT(*) AS n FROM club_members WHERE club_id=?").bind(club.id).first<any>())?.n)>=3) return bad("В клубе уже максимум 3 бойца");
+        if (Number((await db.prepare("SELECT COUNT(*) AS n FROM club_members WHERE club_id=?").bind(club.id).first<any>())?.n)>=5) return bad("В клубе уже максимум 5 бойцов");
         const u=await db.prepare("SELECT u.fighter_id FROM users u JOIN fighters f ON f.id=u.fighter_id WHERE u.username=? AND f.owner=?").bind(target,target).first<any>();
         if (!u?.fighter_id) return bad("Игрок ещё не выбрал бойца");
         if (await db.prepare("SELECT 1 FROM club_members WHERE username=? OR fighter_id=?").bind(target,u.fighter_id).first()) return bad("Игрок уже состоит в клубе");
@@ -95,10 +97,21 @@ export async function handleFeatures(path: string, env: Env, username: string, a
           const f=await me();
           if (await db.prepare("SELECT 1 FROM club_members WHERE username=? OR fighter_id=?").bind(username,f.fighter_id).first()) return bad("Ты уже состоишь в клубе");
           const count=Number((await db.prepare("SELECT COUNT(*) AS n FROM club_members WHERE club_id=?").bind(invite.club_id).first<any>())?.n||0);
-          if (count>=3) return bad("В клубе больше нет мест");
+          if (count>=5) return bad("В клубе больше нет мест");
           await db.prepare("INSERT INTO club_members(fighter_id,club_id,username) VALUES(?,?,?)").bind(f.fighter_id,invite.club_id,username).run();
         }
         await db.prepare("UPDATE club_invites SET status=? WHERE id=?").bind(action==="accept"?"accepted":"rejected",id).run();
+        return json({ok:true});
+      }
+      case "/api/features/club/delete": {
+        const club=await db.prepare("SELECT c.id,c.name FROM clubs c WHERE c.owner_username=? AND EXISTS(SELECT 1 FROM club_members m WHERE m.club_id=c.id AND m.username=? AND m.role='owner')").bind(username,username).first<any>();
+        if (!club) return bad("Удалить клуб может только его владелец");
+        await db.batch([
+          db.prepare("DELETE FROM club_invites WHERE club_id=?").bind(club.id),
+          db.prepare("DELETE FROM club_point_awards WHERE club_id=?").bind(club.id),
+          db.prepare("DELETE FROM club_members WHERE club_id=?").bind(club.id),
+          db.prepare("DELETE FROM clubs WHERE id=?").bind(club.id)
+        ]);
         return json({ok:true});
       }
       case "/api/features/club/leave": {
@@ -143,6 +156,27 @@ export async function handleFeatures(path: string, env: Env, username: string, a
         try {
           await db.prepare("INSERT INTO bout_seconds(bout_id,fighter_id,second_key,username) VALUES(?,?,?,?) ON CONFLICT(bout_id,fighter_id) DO UPDATE SET second_key=excluded.second_key,username=excluded.username").bind(boutId,f.fighter_id,key,username).run();
         } catch { return bad("Соперник уже выбрал этого секунданта"); }
+        return json({ok:true});
+      }
+      case "/api/features/journal/react": {
+        const f=await me(), postId=Number(body.post_id), reaction=String(body.reaction||"");
+        if (!Number.isInteger(postId) || !["👍","❤️","🔥","👏","😂"].includes(reaction)) return bad("Выбери реакцию");
+        if (!await db.prepare("SELECT 1 FROM journalism_posts WHERE id=?").bind(postId).first()) return bad("Публикация не найдена");
+        await db.prepare("INSERT INTO journalism_reactions(post_id,username,fighter_id,reaction) VALUES(?,?,?,?) ON CONFLICT(post_id,username) DO UPDATE SET fighter_id=excluded.fighter_id,reaction=excluded.reaction,created_at=datetime('now')").bind(postId,username,f.fighter_id,reaction).run();
+        return json({ok:true});
+      }
+      case "/api/features/journal/comment": {
+        const f=await me(), postId=Number(body.post_id), text=String(body.text||"").trim();
+        if (!Number.isInteger(postId) || !text || text.length>500) return bad("Комментарий должен содержать от 1 до 500 символов");
+        if (!await db.prepare("SELECT 1 FROM journalism_posts WHERE id=?").bind(postId).first()) return bad("Публикация не найдена");
+        await db.prepare("INSERT INTO journalism_comments(post_id,username,fighter_id,text) VALUES(?,?,?,?)").bind(postId,username,f.fighter_id,text).run();
+        return json({ok:true});
+      }
+      case "/api/features/journal/comment-delete": {
+        needAdmin();
+        const id=Number(body.id);
+        if (!Number.isInteger(id)) return bad("Комментарий не найден");
+        await db.prepare("DELETE FROM journalism_comments WHERE id=?").bind(id).run();
         return json({ok:true});
       }
       case "/api/features/journal/create": {

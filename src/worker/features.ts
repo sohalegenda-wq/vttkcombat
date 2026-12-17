@@ -145,6 +145,14 @@ export async function handleFeatures(path: string, env: Env, username: string, a
         await db.prepare("DELETE FROM club_members WHERE club_id=? AND username=? AND role!='owner'").bind(club.id,target).run();
         return json({ok:true});
       }
+      case "/api/features/seconds/clear": {
+        needAdmin();
+        const boutId=Number(body.bout_id), fighterId=Number(body.fighter_id);
+        if (!Number.isInteger(boutId) || !Number.isInteger(fighterId)) return bad("Некорректный боец или бой");
+        const result=await db.prepare("DELETE FROM bout_seconds WHERE bout_id=? AND fighter_id=?").bind(boutId,fighterId).run();
+        if (!result.meta.changes) return bad("Выбор секунданта не найден");
+        return json({ok:true});
+      }
       case "/api/features/seconds/select": {
         const f=await me(), boutId=Number(body.bout_id), key=String(body.second_key||"");
         if (!seconds.some(x=>x[0]===key)) return bad("Выбери секунданта из списка");
@@ -220,6 +228,19 @@ export async function handleFeatures(path: string, env: Env, username: string, a
         const row=await db.prepare("SELECT status FROM press_conferences WHERE id=?").bind(id).first<any>();
         if (!row || (open && row.status==="closed") || (!open && row.status!=="open")) return bad("Пресс-конференция недоступна");
         await db.prepare("UPDATE press_conferences SET status=?,opened_at=CASE WHEN ?=1 THEN datetime('now') ELSE opened_at END,closed_at=CASE WHEN ?=1 THEN NULL ELSE datetime('now') END WHERE id=?").bind(open?"open":"closed",open?1:0,open?1:0,id).run();
+        return json({ok:true});
+      }
+      case "/api/features/press/delete": {
+        needAdmin();
+        const id=Number(body.id);
+        if (!Number.isInteger(id)) return bad("Пресс-конференция не найдена");
+        const exists=await db.prepare("SELECT id FROM press_conferences WHERE id=?").bind(id).first();
+        if (!exists) return bad("Пресс-конференция не найдена");
+        await db.batch([
+          db.prepare("DELETE FROM press_conference_messages WHERE conference_id=?").bind(id),
+          db.prepare("DELETE FROM press_conference_fighters WHERE conference_id=?").bind(id),
+          db.prepare("DELETE FROM press_conferences WHERE id=?").bind(id)
+        ]);
         return json({ok:true});
       }
       case "/api/features/press/message": {

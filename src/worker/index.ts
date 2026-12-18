@@ -545,8 +545,12 @@ export default {
           const boutId=Number(body.bout_id);
           const bout=await db.prepare("SELECT * FROM bouts WHERE id=? AND cancelled=0 AND winner_id IS NULL AND method IS NULL").bind(boutId).first<any>();
           if(!bout) return bad("Бой не найден или уже завершён");
-          if(body.action==="open"||body.action==="close") {
-            await db.prepare("UPDATE prediction_settings SET status=?,updated_at=datetime('now') WHERE bout_id=?").bind(body.action==="open"?"open":"closed",boutId).run();
+          if(body.action==="open") {
+            await db.prepare("INSERT INTO prediction_settings(bout_id,odds_a,odds_b,status) VALUES(?,2.00,2.00,'open') ON CONFLICT(bout_id) DO UPDATE SET status='open',updated_at=datetime('now')").bind(boutId).run();
+            return json({ok:true});
+          }
+          if(body.action==="close") {
+            await db.prepare("UPDATE prediction_settings SET status='closed',updated_at=datetime('now') WHERE bout_id=?").bind(boutId).run();
             return json({ok:true});
           }
           const oddsA=Number(body.odds_a),oddsB=Number(body.odds_b);

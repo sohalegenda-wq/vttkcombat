@@ -508,6 +508,13 @@ function CardTab({ st, call, setSheet, byId }: any) {
       <div style={{ display: "flex", alignItems: "center" }}>
         <h3>{page === 0 ? "Кард" : "Следующие карды"}</h3>
       </div>
+      <div style={{marginTop:8,padding:10,borderRadius:12,background:"var(--soft, rgba(80,120,180,.08))"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
+          <b>Рейтинг прогнозистов</b>
+          <span className="mut">Ваши очки: {(st.predictionScores||[]).find((x:any)=>x.username===st.me)?.points||0}</span>
+        </div>
+        {(st.predictionScores||[]).slice(0,5).map((x:any,i:number)=><div className="li" key={x.username}><b>#{i+1}</b><div className="g"><b>@{x.username}</b><span className="mut">{x.points} очков · {x.correct_count} верных прогнозов</span></div></div>)}
+      </div>
       <div className="row" style={{ marginTop: 8 }}>
         <button className="btn gray" onClick={() => setPage(Math.max(0, page - 1))}>‹ назад</button>
         <button className="btn gray" onClick={() => setPage(page + 1)}>вперёд ›</button>

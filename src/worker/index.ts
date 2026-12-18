@@ -22,7 +22,7 @@ const QUESTS: [string, string, number][] = [
 async function ensureSchema(db: D1Database, admins: string): Promise<void> {
 const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=3").first<any>().catch(() => null);
 if (ready) return;
-const previous = await db.prepare("SELECT version FROM app_schema_meta WHERE version=1").first<any>().catch(() => null);
+const previous = await db.prepare("SELECT version FROM app_schema_meta WHERE version=1 AND NOT EXISTS (SELECT 1 FROM app_schema_meta WHERE version=2)").first<any>().catch(() => null);
 if (previous) {
   await db.prepare("DROP TRIGGER IF EXISTS club_member_limit").run();
   await db.prepare("CREATE TRIGGER club_member_limit BEFORE INSERT ON club_members WHEN (SELECT COUNT(*) FROM club_members WHERE club_id=NEW.club_id)>=5 BEGIN SELECT RAISE(ABORT,'В клубе максимум пять бойцов'); END").run();

@@ -506,13 +506,18 @@ export default {
             if (Number(injury.miss)<=1) injuryOps.push(db.prepare("DELETE FROM injuries WHERE fighter_id=? AND automatic=1").bind(injury.fighter_id));
             else injuryOps.push(db.prepare("UPDATE injuries SET miss=miss-1 WHERE fighter_id=? AND automatic=1 AND miss=?").bind(injury.fighter_id,injury.miss));
           }
+          injuryOps.push(db.prepare("DELETE FROM prediction_entries WHERE bout_id IN (SELECT id FROM bouts WHERE page=?)").bind(page));
+          injuryOps.push(db.prepare("DELETE FROM prediction_settings WHERE bout_id IN (SELECT id FROM bouts WHERE page=?)").bind(page));
           injuryOps.push(db.prepare("DELETE FROM bouts WHERE page=?").bind(page));
           await db.batch(injuryOps);
           return json({ ok:true, injuries_updated:automaticInjuries.length });
         }
         case "/api/bout/cancel": {
           need(admin);
-          await db.prepare("UPDATE bouts SET cancelled=1 WHERE id=?").bind(body.id).run();
+          await db.batch([
+            db.prepare("UPDATE bouts SET cancelled=1 WHERE id=?").bind(body.id),
+            db.prepare("UPDATE prediction_settings SET status='closed' WHERE bout_id=?").bind(body.id)
+          ]);
           return json({ ok:true });
         }
         case "/api/bout/update": {

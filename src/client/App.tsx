@@ -24,8 +24,10 @@ export default function App() {
   const [match, setMatch] = useState<any>(null);
 
   const load = () => api("/state").then(async s => {
-    const features = await api("/features/state").catch((e:any)=>({error:e.message,clubs:[],members:[],requests:[],myRequest:null,invites:[],myClub:null,myBout:null,seconds:[],chosenSeconds:[],posts:[],conferences:[],messages:[],selectedFighters:[]}));
-    s.features = features;
+    if (!s.maintenance || s.admin) {
+      const features = await api("/features/state").catch((e:any)=>({error:e.message,clubs:[],members:[],requests:[],myRequest:null,invites:[],myClub:null,myBout:null,seconds:[],chosenSeconds:[],posts:[],conferences:[],messages:[],selectedFighters:[]}));
+      s.features = features;
+    }
     setSt(s);
     if (s.bonus) setSheet(
       <>
@@ -62,6 +64,7 @@ export default function App() {
   if (err) return <div className="wrap"><div className="card"><h3>Вход невозможен</h3><p className="mut">{err}</p>
     <p className="mut">Откройте приложение из Telegram или задайте devUser в localStorage для локальной разработки.</p></div></div>;
   if (!st) return <div className="wrap"><p className="mut" style={{ padding: 24 }}>Загрузка…</p></div>;
+  if (st.maintenance && !st.admin) return <div className="wrap" style={{minHeight:"100vh",display:"grid",placeItems:"center",padding:24}}><div className="card" style={{width:"100%",maxWidth:420,textAlign:"center"}}><div className="logo" style={{fontSize:22,marginBottom:18}}>VTTK <i>KOMBAT</i></div><h2>Бот на технических работах</h2><p className="mut">Приложение временно недоступно. Попробуйте зайти позже.</p></div></div>;
 
   const my = st.fighters.find((f: any) => f.id === st.user?.fighter_id);
   const byId = (id: number) => st.fighters.find((f: any) => f.id === id);
@@ -785,6 +788,10 @@ function MoreTab({ st, call, setSheet }: any) {
       </div>
       <p className="mut">Управление ростером, турнирами, бойцами и состоянием лиги.</p>
       <button className="btn sec" onClick={() => setSheet(<RoleManager st={st} call={call} />)}>Управление ролями</button>
+      <button className={st.maintenance ? "btn" : "btn sec"} onClick={() => setSheet(
+        <><h3>{st.maintenance ? "Отключить технические работы?" : "Включить технические работы?"}</h3><p className="mut">{st.maintenance ? "Доступ к Mini App снова откроется всем пользователям." : "Для всех пользователей, кроме администраторов, Mini App будет закрыт."}</p><div className="row"><button className="btn" onClick={() => call("/admin/maintenance",{enabled:!st.maintenance})}>{st.maintenance ? "Открыть приложение" : "Включить режим"}</button><button className="btn gray" onClick={() => setSheet(null)}>Отмена</button></div></>
+      )}>{st.maintenance ? "Отключить техработы" : "Технические работы"}</button>
+      <p className={st.maintenance ? "bd" : "mut"}>{st.maintenance ? "Режим технических работ включён" : "Приложение доступно всем пользователям"}</p>
       {st.adminTakeRequests?.length>0 && <div className="card"><h4>Новые заявки <span className="bd">●</span></h4>{st.adminTakeRequests.map((r:any)=><div className="li" key={r.id}><div className="g"><b>@{r.username}</b><span className="mut">Хочет бойца: {r.fighter_name}</span></div><button className="btn sec" onClick={()=>call("/admin/take-request",{id:r.id,action:"accept"})}>Принять</button><button className="btn gray" onClick={()=>call("/admin/take-request",{id:r.id,action:"reject"})}>Отказать</button></div>)}</div>}
       {(st.role === "owner" || st.role === "chief_admin") && <button className="btn sec" onClick={() => api("/admin/audit").then(rows => setSheet(
         <><h3>Журнал действий</h3>{rows.length ? rows.map((x:any) => <div className="li" key={x.id}><div className="g"><b>@{x.actor}: {x.action}</b><span className="mut">@{x.target} · {x.details} · {x.created_at}</span></div></div>) : <p className="mut">Записей пока нет</p>}</>

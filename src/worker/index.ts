@@ -109,6 +109,11 @@ export default {
     if (path.startsWith("/ws/")) {
       const u = await getUser(req, env) ?? { username: url.searchParams.get("u") || "" };
       if (!u.username) return bad("auth", 401);
+      await ensureSchema(env.DB, env.ADMINS);
+      const role = await env.DB.prepare("SELECT role FROM admin_roles WHERE username=?").bind(u.username).first<any>();
+      const isAdmin = ["owner","chief_admin","admin"].includes(role?.role);
+      const maintenance = await env.DB.prepare("SELECT value FROM app_runtime_settings WHERE key='maintenance'").first<any>();
+      if (maintenance?.value === "1" && !isAdmin) return bad("Бот на технических работах", 503);
       const id = env.ROOM.idFromName("global");
       return env.ROOM.get(id).fetch(req);
     }

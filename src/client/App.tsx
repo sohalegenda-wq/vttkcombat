@@ -43,7 +43,7 @@ export default function App() {
 
   // WebSocket подключаем, когда знаем username
   useEffect(() => {
-    if (!st?.me || ws) return;
+    if (!st?.me || ws || (st.maintenance && !st.admin)) return;
     const syncChallenges = () => api("/challenge/pending").catch(()=>{});
     const socket: any = connectWs(st.me, (msg) => {
       if (msg.t === "online") { setOnline(msg.users); syncChallenges(); }

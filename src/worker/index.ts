@@ -149,6 +149,7 @@ export default {
       if (featureResponse) return featureResponse;
       switch (path) {
         case "/api/state": {
+          if (maintenance && !admin) return json({ me: me.username, admin, role, maintenance });
           await db.prepare(
             "INSERT INTO users (username,tg_id) VALUES (?1,?2) ON CONFLICT(username) DO UPDATE SET tg_id=?2"
           ).bind(me.username, me.tgId).run();

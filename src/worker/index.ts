@@ -20,7 +20,7 @@ const QUESTS: [string, string, number][] = [
 ];
 
 async function ensureSchema(db: D1Database, admins: string): Promise<void> {
-const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=3").first<any>().catch(() => null);
+const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=4").first<any>().catch(() => null);
 if (ready) return;
 const previous = await db.prepare("SELECT version FROM app_schema_meta WHERE version=1 AND NOT EXISTS (SELECT 1 FROM app_schema_meta WHERE version=2)").first<any>().catch(() => null);
 if (previous) {
@@ -31,6 +31,13 @@ if (previous) {
   await db.prepare("CREATE TABLE IF NOT EXISTS journalism_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, text TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_journal_comments_post ON journalism_comments(post_id,id)").run();
   await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (2)").run();
+  return;
+}
+const previousV3 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=3").first<any>().catch(() => null);
+if (previousV3) {
+  await db.prepare("CREATE TABLE IF NOT EXISTS app_runtime_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT DEFAULT (datetime('now')))").run();
+  await db.prepare("INSERT OR IGNORE INTO app_runtime_settings(key,value) VALUES ('maintenance','0')").run();
+  await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (4)").run();
   return;
 }
 const previousV2 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=2").first<any>().catch(() => null);
@@ -87,8 +94,10 @@ if (adminCount === 0 && configured.length) {
   await db.prepare("INSERT OR IGNORE INTO admin_roles (username,role,created_by) VALUES (?1,'owner','system')").bind(configured[0]).run();
   for (const name of configured.slice(1)) await db.prepare("INSERT OR IGNORE INTO admin_roles (username,role,created_by) VALUES (?1,'admin','system')").bind(name).run();
 }
+await db.prepare("CREATE TABLE IF NOT EXISTS app_runtime_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT DEFAULT (datetime('now')))").run();
+await db.prepare("INSERT OR IGNORE INTO app_runtime_settings(key,value) VALUES ('maintenance','0')").run();
 await db.prepare("CREATE TABLE IF NOT EXISTS app_schema_meta (version INTEGER PRIMARY KEY, applied_at TEXT DEFAULT (datetime('now')))" ).run();
-await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (3)").run();
+await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (4)").run();
 }
 
 export default {
@@ -122,6 +131,15 @@ export default {
       const roleRow = await db.prepare("SELECT role FROM admin_roles WHERE username=?").bind(me.username).first<any>();
       role = roleRow?.role || null;
       admin = role === "owner" || role === "chief_admin" || role === "admin";
+      const maintenanceRow = await db.prepare("SELECT value FROM app_runtime_settings WHERE key='maintenance'").first<any>();
+      const maintenance = maintenanceRow?.value === "1";
+      if (maintenance && !admin && path !== "/api/state") return json({ error: "Бот на технических работах" }, 503);
+      if (path === "/api/admin/maintenance" && req.method === "POST") {
+        need(admin);
+        const enabled = body.enabled === true;
+        await db.prepare("INSERT INTO app_runtime_settings(key,value,updated_at) VALUES ('maintenance',?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=datetime('now')").bind(enabled ? "1" : "0").run();
+        return json({ ok: true, maintenance: enabled });
+      }
       const featureResponse = await handleFeatures(path, env, me.username, admin, body);
       if (featureResponse) return featureResponse;
       switch (path) {
@@ -162,7 +180,7 @@ export default {
           const broadcastRounds=(await db.prepare("SELECT * FROM broadcast_rounds ORDER BY broadcast_id,round_number").all()).results;
           const broadcastEvents=(await db.prepare("SELECT * FROM broadcast_events ORDER BY id").all()).results;
           const broadcastStats=(await db.prepare("SELECT s.*,f.name,f.img FROM broadcast_stats s JOIN fighters f ON f.id=s.fighter_id ORDER BY s.broadcast_id DESC,s.fighter_id").all()).results;
-          return json({ me: me.username, admin, role, user, fighters, bouts, p4p, settings, online, bonus, camp, categories, myBout, campPlan, adminCategoryRequests, adminTakeRequests, notificationCount, broadcasts, broadcastRounds, broadcastEvents, broadcastStats, predictionSettings, myPredictions, predictionScores, myPredictionScore,
+          return json({ me: me.username, admin, role, maintenance, user, fighters, bouts, p4p, settings, online, bonus, camp, categories, myBout, campPlan, adminCategoryRequests, adminTakeRequests, notificationCount, broadcasts, broadcastRounds, broadcastEvents, broadcastStats, predictionSettings, myPredictions, predictionScores, myPredictionScore,
             quests: await questState(env, me.username) });
         }
 

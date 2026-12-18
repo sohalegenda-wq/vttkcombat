@@ -77,6 +77,10 @@ await db.prepare("CREATE TABLE IF NOT EXISTS press_conferences (id INTEGER PRIMA
 await db.prepare("CREATE TABLE IF NOT EXISTS press_conference_fighters (conference_id INTEGER NOT NULL, fighter_id INTEGER NOT NULL, PRIMARY KEY(conference_id,fighter_id))").run();
 await db.prepare("CREATE TABLE IF NOT EXISTS press_conference_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, conference_id INTEGER NOT NULL, username TEXT NOT NULL, fighter_id INTEGER, kind TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))").run();
 await db.prepare("CREATE INDEX IF NOT EXISTS idx_fighters_div_rank ON fighters(div,rank,unranked,champion)").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS prediction_settings (bout_id INTEGER PRIMARY KEY, odds_a REAL NOT NULL DEFAULT 2.00, odds_b REAL NOT NULL DEFAULT 2.00, status TEXT NOT NULL DEFAULT 'closed', updated_at TEXT DEFAULT (datetime('now')))").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS prediction_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, bout_id INTEGER NOT NULL, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')), UNIQUE(bout_id,username))").run();
+await db.prepare("CREATE INDEX IF NOT EXISTS idx_prediction_entries_bout ON prediction_entries(bout_id)").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS prediction_scores (username TEXT PRIMARY KEY, points INTEGER NOT NULL DEFAULT 0, correct_count INTEGER NOT NULL DEFAULT 0, updated_at TEXT DEFAULT (datetime('now')))").run();
 const configured = admins.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
 const adminCount = Number((await db.prepare("SELECT COUNT(*) AS n FROM admin_roles").first<any>())?.n || 0);
 if (adminCount === 0 && configured.length) {
@@ -84,7 +88,7 @@ if (adminCount === 0 && configured.length) {
   for (const name of configured.slice(1)) await db.prepare("INSERT OR IGNORE INTO admin_roles (username,role,created_by) VALUES (?1,'admin','system')").bind(name).run();
 }
 await db.prepare("CREATE TABLE IF NOT EXISTS app_schema_meta (version INTEGER PRIMARY KEY, applied_at TEXT DEFAULT (datetime('now')))" ).run();
-await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (2)").run();
+await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (3)").run();
 }
 
 export default {
@@ -470,13 +474,13 @@ export default {
           if (!Number.isInteger(Number(body.a)) || !Number.isInteger(Number(body.b)) || Number(body.a)===Number(body.b)) return bad("Выберите двух разных бойцов");
           const fightersExist=await db.prepare("SELECT COUNT(*) AS n FROM fighters WHERE id IN (?,?)").bind(Number(body.a),Number(body.b)).first<any>();
           if (Number(fightersExist?.n)!==2) return bad("Один из бойцов не найден");
+          const oddsA=Number(body.odds_a??2), oddsB=Number(body.odds_b??2);
+          if (!Number.isFinite(oddsA)||!Number.isFinite(oddsB)||oddsA<1.01||oddsA>20||oddsB<1.01||oddsB>20) return bad("Коэффициенты должны быть от 1.01 до 20.00");
           await db.prepare(
             "INSERT INTO bouts (page,tournament,a_id,b_id,importance,is_title,purse) VALUES (?,?,?,?,?,?,?)"
           ).bind(body.page || 0, body.tournament || "", body.a, body.b, body.importance || "Прелим",
                  body.title ? 1 : 0,body.purse!==undefined && Number.isFinite(Number(body.purse)) ? Math.max(0,Math.floor(Number(body.purse))) : 20000).run();
           const created=await db.prepare("SELECT id FROM bouts ORDER BY id DESC LIMIT 1").first<any>();
-          const oddsA=Number(body.odds_a??2), oddsB=Number(body.odds_b??2);
-          if (!Number.isFinite(oddsA)||!Number.isFinite(oddsB)||oddsA<1.01||oddsA>20||oddsB<1.01||oddsB>20) return bad("Коэффициенты должны быть от 1.01 до 20.00");
           await db.prepare("INSERT OR REPLACE INTO prediction_settings(bout_id,odds_a,odds_b,status) VALUES(?,?,?,'open')").bind(created.id,oddsA,oddsB).run();
           for (const fighterId of [Number(body.a),Number(body.b)]) {
             const owner=await db.prepare("SELECT owner,name FROM fighters WHERE id=?").bind(fighterId).first<any>();
@@ -605,7 +609,7 @@ export default {
           const restoreW=restore(W), restoreL=restore(L);
           if (restoreW) ops.push(restoreW); if (restoreL) ops.push(restoreL);
           if (!isDraw) {
-            ops.push(db.prepare("INSERT INTO prediction_scores(username,points,correct_count) SELECT e.username,CAST(ROUND(100*CASE WHEN e.fighter_id=? THEN s.odds_a ELSE s.odds_b END) AS INTEGER),1 FROM prediction_entries e JOIN prediction_settings s ON s.bout_id=e.bout_id WHERE e.bout_id=? AND e.fighter_id=? ON CONFLICT(username) DO UPDATE SET points=points+excluded.points,correct_count=correct_count+1,updated_at=datetime('now')").bind(Number(body.winner),b.id,Number(body.winner)));
+            ops.push(db.prepare("INSERT INTO prediction_scores(username,points,correct_count) SELECT e.username,CAST(ROUND(100*CASE WHEN e.fighter_id=bt.a_id THEN s.odds_a ELSE s.odds_b END) AS INTEGER),1 FROM prediction_entries e JOIN prediction_settings s ON s.bout_id=e.bout_id JOIN bouts bt ON bt.id=e.bout_id WHERE e.bout_id=? AND e.fighter_id=? ON CONFLICT(username) DO UPDATE SET points=points+excluded.points,correct_count=correct_count+1,updated_at=datetime('now')").bind(b.id,Number(body.winner)));
           }
           ops.push(db.prepare("UPDATE prediction_settings SET status='closed',updated_at=datetime('now') WHERE bout_id=?").bind(b.id));
           if (!isDraw && W.div===L.div && !W.champion && !L.champion && Number(W.rank)>Number(L.rank)) {

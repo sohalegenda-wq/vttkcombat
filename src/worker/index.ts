@@ -139,6 +139,7 @@ export default {
           const predictionSettings = (await db.prepare("SELECT * FROM prediction_settings").all()).results;
           const myPredictions = (await db.prepare("SELECT * FROM prediction_entries WHERE username=?").bind(me.username).all()).results;
           const predictionScores = (await db.prepare("SELECT * FROM prediction_scores ORDER BY points DESC,correct_count DESC LIMIT 20").all()).results;
+          const myPredictionScore = await db.prepare("SELECT * FROM prediction_scores WHERE username=?").bind(me.username).first<any>();
           const p4p = (await db.prepare("SELECT p.position, f.* FROM p4p_ranking p JOIN fighters f ON f.id=p.fighter_id ORDER BY p.position").all()).results;
           const categories = (await db.prepare("SELECT * FROM weight_categories ORDER BY rowid").all()).results;
           const myBout = user?.fighter_id ? await db.prepare("SELECT b.*, CASE WHEN b.a_id=? THEN fb.name ELSE fa.name END AS opponent_name, CASE WHEN b.a_id=? THEN fb.img ELSE fa.img END AS opponent_img FROM bouts b JOIN fighters fa ON fa.id=b.a_id JOIN fighters fb ON fb.id=b.b_id WHERE b.page=0 AND b.cancelled=0 AND b.winner_id IS NULL AND b.method IS NULL AND (b.a_id=? OR b.b_id=?) ORDER BY b.id DESC LIMIT 1").bind(user.fighter_id,user.fighter_id,user.fighter_id,user.fighter_id).first() : null;
@@ -161,7 +162,7 @@ export default {
           const broadcastRounds=(await db.prepare("SELECT * FROM broadcast_rounds ORDER BY broadcast_id,round_number").all()).results;
           const broadcastEvents=(await db.prepare("SELECT * FROM broadcast_events ORDER BY id").all()).results;
           const broadcastStats=(await db.prepare("SELECT s.*,f.name,f.img FROM broadcast_stats s JOIN fighters f ON f.id=s.fighter_id ORDER BY s.broadcast_id DESC,s.fighter_id").all()).results;
-          return json({ me: me.username, admin, role, user, fighters, bouts, p4p, settings, online, bonus, camp, categories, myBout, campPlan, adminCategoryRequests, adminTakeRequests, notificationCount, broadcasts, broadcastRounds, broadcastEvents, broadcastStats, predictionSettings, myPredictions, predictionScores,
+          return json({ me: me.username, admin, role, user, fighters, bouts, p4p, settings, online, bonus, camp, categories, myBout, campPlan, adminCategoryRequests, adminTakeRequests, notificationCount, broadcasts, broadcastRounds, broadcastEvents, broadcastStats, predictionSettings, myPredictions, predictionScores, myPredictionScore,
             quests: await questState(env, me.username) });
         }
 

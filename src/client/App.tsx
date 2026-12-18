@@ -453,6 +453,7 @@ function ItemsSheet({ items, st, call }: any) {
 }
 
 function CardTab({ st, call, setSheet, byId }: any) {
+  const my = st.fighters.find((f:any)=>f.id===st.user?.fighter_id);
   const [page, setPage] = useState(0);
   const bouts = st.bouts.filter((b: any) => b.page === page);
   const addBout = () => setSheet(
@@ -563,7 +564,7 @@ function CardTab({ st, call, setSheet, byId }: any) {
               </div>
               {prediction && <div className="mut" style={{fontSize:12,marginTop:4}}>Коэффициенты: {A.name} — {Number(prediction.odds_a).toFixed(2)} · {B.name} — {Number(prediction.odds_b).toFixed(2)}</div>}
               {myPrediction && <p className="mut" style={{margin:"6px 0"}}>Ваш прогноз: {byId(myPrediction.fighter_id)?.name||"—"}</p>}
-              {!b.winner_id && !b.method && prediction?.status==="open" && <div className="row">
+              {!b.cancelled && !b.winner_id && !b.method && prediction?.status==="open" && <div className="row">
                 <button className="btn sec" disabled={!my||my.id===A.id} onClick={()=>pickFighter(A,Number(prediction.odds_a))}>{A.name}</button>
                 <button className="btn sec" disabled={!my||my.id===B.id} onClick={()=>pickFighter(B,Number(prediction.odds_b))}>{B.name}</button>
               </div>}

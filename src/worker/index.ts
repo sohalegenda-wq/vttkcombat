@@ -20,7 +20,7 @@ const QUESTS: [string, string, number][] = [
 ];
 
 async function ensureSchema(db: D1Database, admins: string): Promise<void> {
-const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=2").first<any>().catch(() => null);
+const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=3").first<any>().catch(() => null);
 if (ready) return;
 const previous = await db.prepare("SELECT version FROM app_schema_meta WHERE version=1").first<any>().catch(() => null);
 if (previous) {
@@ -31,6 +31,15 @@ if (previous) {
   await db.prepare("CREATE TABLE IF NOT EXISTS journalism_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, text TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_journal_comments_post ON journalism_comments(post_id,id)").run();
   await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (2)").run();
+  return;
+}
+const previousV2 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=2").first<any>().catch(() => null);
+if (previousV2) {
+  await db.prepare("CREATE TABLE IF NOT EXISTS prediction_settings (bout_id INTEGER PRIMARY KEY, odds_a REAL NOT NULL DEFAULT 2.00, odds_b REAL NOT NULL DEFAULT 2.00, status TEXT NOT NULL DEFAULT 'closed', updated_at TEXT DEFAULT (datetime('now')))").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS prediction_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, bout_id INTEGER NOT NULL, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')), UNIQUE(bout_id,username))").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_prediction_entries_bout ON prediction_entries(bout_id)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS prediction_scores (username TEXT PRIMARY KEY, points INTEGER NOT NULL DEFAULT 0, correct_count INTEGER NOT NULL DEFAULT 0, updated_at TEXT DEFAULT (datetime('now')))").run();
+  await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (3)").run();
   return;
 }
 
@@ -123,6 +132,9 @@ export default {
             "FROM fighters f LEFT JOIN injuries i ON i.fighter_id=f.id ORDER BY f.div, f.rank"
           ).all()).results;
           const bouts = (await db.prepare("SELECT * FROM bouts ORDER BY page, id").all()).results;
+          const predictionSettings = (await db.prepare("SELECT * FROM prediction_settings").all()).results;
+          const myPredictions = (await db.prepare("SELECT * FROM prediction_entries WHERE username=?").bind(me.username).all()).results;
+          const predictionScores = (await db.prepare("SELECT * FROM prediction_scores ORDER BY points DESC,correct_count DESC LIMIT 20").all()).results;
           const p4p = (await db.prepare("SELECT p.position, f.* FROM p4p_ranking p JOIN fighters f ON f.id=p.fighter_id ORDER BY p.position").all()).results;
           const categories = (await db.prepare("SELECT * FROM weight_categories ORDER BY rowid").all()).results;
           const myBout = user?.fighter_id ? await db.prepare("SELECT b.*, CASE WHEN b.a_id=? THEN fb.name ELSE fa.name END AS opponent_name, CASE WHEN b.a_id=? THEN fb.img ELSE fa.img END AS opponent_img FROM bouts b JOIN fighters fa ON fa.id=b.a_id JOIN fighters fb ON fb.id=b.b_id WHERE b.page=0 AND b.cancelled=0 AND b.winner_id IS NULL AND b.method IS NULL AND (b.a_id=? OR b.b_id=?) ORDER BY b.id DESC LIMIT 1").bind(user.fighter_id,user.fighter_id,user.fighter_id,user.fighter_id).first() : null;
@@ -145,7 +157,7 @@ export default {
           const broadcastRounds=(await db.prepare("SELECT * FROM broadcast_rounds ORDER BY broadcast_id,round_number").all()).results;
           const broadcastEvents=(await db.prepare("SELECT * FROM broadcast_events ORDER BY id").all()).results;
           const broadcastStats=(await db.prepare("SELECT s.*,f.name,f.img FROM broadcast_stats s JOIN fighters f ON f.id=s.fighter_id ORDER BY s.broadcast_id DESC,s.fighter_id").all()).results;
-          return json({ me: me.username, admin, role, user, fighters, bouts, p4p, settings, online, bonus, camp, categories, myBout, campPlan, adminCategoryRequests, adminTakeRequests, notificationCount, broadcasts, broadcastRounds, broadcastEvents, broadcastStats,
+          return json({ me: me.username, admin, role, user, fighters, bouts, p4p, settings, online, bonus, camp, categories, myBout, campPlan, adminCategoryRequests, adminTakeRequests, notificationCount, broadcasts, broadcastRounds, broadcastEvents, broadcastStats, predictionSettings, myPredictions, predictionScores,
             quests: await questState(env, me.username) });
         }
 
@@ -463,6 +475,9 @@ export default {
           ).bind(body.page || 0, body.tournament || "", body.a, body.b, body.importance || "Прелим",
                  body.title ? 1 : 0,body.purse!==undefined && Number.isFinite(Number(body.purse)) ? Math.max(0,Math.floor(Number(body.purse))) : 20000).run();
           const created=await db.prepare("SELECT id FROM bouts ORDER BY id DESC LIMIT 1").first<any>();
+          const oddsA=Number(body.odds_a??2), oddsB=Number(body.odds_b??2);
+          if (!Number.isFinite(oddsA)||!Number.isFinite(oddsB)||oddsA<1.01||oddsA>20||oddsB<1.01||oddsB>20) return bad("Коэффициенты должны быть от 1.01 до 20.00");
+          await db.prepare("INSERT OR REPLACE INTO prediction_settings(bout_id,odds_a,odds_b,status) VALUES(?,?,?,'open')").bind(created.id,oddsA,oddsB).run();
           for (const fighterId of [Number(body.a),Number(body.b)]) {
             const owner=await db.prepare("SELECT owner,name FROM fighters WHERE id=?").bind(fighterId).first<any>();
             const opponent=await db.prepare("SELECT name FROM fighters WHERE id=?").bind(Number(body.a)===fighterId?Number(body.b):Number(body.a)).first<any>();
@@ -472,7 +487,7 @@ export default {
           return json({ ok: true, bout_id:created?.id });
         }
 
-        case "/api/bout/delete": { need(admin); await db.prepare("DELETE FROM bouts WHERE id=?").bind(body.id).run(); return json({ ok: true }); }
+        case "/api/bout/delete": { need(admin); await db.batch([db.prepare("DELETE FROM prediction_entries WHERE bout_id=?").bind(body.id),db.prepare("DELETE FROM prediction_settings WHERE bout_id=?").bind(body.id),db.prepare("DELETE FROM bouts WHERE id=?").bind(body.id)]); return json({ ok: true }); }
         case "/api/bout/clear": {
           need(admin);
           const page=Number(body.page)||0;
@@ -505,6 +520,34 @@ export default {
           if (body.purse!==undefined && (!Number.isSafeInteger(Number(body.purse))||Number(body.purse)<0||Number(body.purse)>100000000)) return bad("Некорректный гонорар");
           await db.prepare(`UPDATE bouts SET ${fields.map((k,i)=>k+"=?"+(i+1)).join(",")} WHERE id=?${fields.length+1}`)
             .bind(...fields.map(k=>body[k]),body.id).run();
+          return json({ok:true});
+        }
+
+        case "/api/predictions/pick": {
+          const fighterId=Number(body.fighter_id), boutId=Number(body.bout_id);
+          if(!Number.isInteger(fighterId)||!Number.isInteger(boutId)) return bad("Выберите бойца");
+          const user=await db.prepare("SELECT fighter_id FROM users WHERE username=?").bind(me.username).first<any>();
+          if(!user?.fighter_id) return bad("Сначала выберите бойца");
+          if(Number(user.fighter_id)===fighterId) return bad("Нельзя выбирать собственного бойца");
+          const bout=await db.prepare("SELECT * FROM bouts WHERE id=? AND cancelled=0 AND winner_id IS NULL AND method IS NULL").bind(boutId).first<any>();
+          if(!bout||![Number(bout.a_id),Number(bout.b_id)].includes(fighterId)) return bad("Этот боец не участвует в бою");
+          const settings=await db.prepare("SELECT status FROM prediction_settings WHERE bout_id=?").bind(boutId).first<any>();
+          if(!settings||settings.status!=="open") return bad("Приём прогнозов закрыт");
+          await db.prepare("INSERT INTO prediction_entries(bout_id,username,fighter_id) VALUES(?,?,?) ON CONFLICT(bout_id,username) DO UPDATE SET fighter_id=excluded.fighter_id,updated_at=datetime('now')").bind(boutId,me.username,fighterId).run();
+          return json({ok:true});
+        }
+        case "/api/predictions/manage": {
+          need(admin);
+          const boutId=Number(body.bout_id);
+          const bout=await db.prepare("SELECT * FROM bouts WHERE id=? AND cancelled=0 AND winner_id IS NULL AND method IS NULL").bind(boutId).first<any>();
+          if(!bout) return bad("Бой не найден или уже завершён");
+          if(body.action==="open"||body.action==="close") {
+            await db.prepare("UPDATE prediction_settings SET status=?,updated_at=datetime('now') WHERE bout_id=?").bind(body.action==="open"?"open":"closed",boutId).run();
+            return json({ok:true});
+          }
+          const oddsA=Number(body.odds_a),oddsB=Number(body.odds_b);
+          if(!Number.isFinite(oddsA)||!Number.isFinite(oddsB)||oddsA<1.01||oddsA>20||oddsB<1.01||oddsB>20) return bad("Коэффициенты должны быть от 1.01 до 20.00");
+          await db.prepare("INSERT INTO prediction_settings(bout_id,odds_a,odds_b,status) VALUES(?,?,?,'open') ON CONFLICT(bout_id) DO UPDATE SET odds_a=excluded.odds_a,odds_b=excluded.odds_b,updated_at=datetime('now')").bind(boutId,oddsA,oddsB).run();
           return json({ok:true});
         }
 
@@ -561,6 +604,10 @@ export default {
           }
           const restoreW=restore(W), restoreL=restore(L);
           if (restoreW) ops.push(restoreW); if (restoreL) ops.push(restoreL);
+          if (!isDraw) {
+            ops.push(db.prepare("INSERT INTO prediction_scores(username,points,correct_count) SELECT e.username,CAST(ROUND(100*CASE WHEN e.fighter_id=? THEN s.odds_a ELSE s.odds_b END) AS INTEGER),1 FROM prediction_entries e JOIN prediction_settings s ON s.bout_id=e.bout_id WHERE e.bout_id=? AND e.fighter_id=? ON CONFLICT(username) DO UPDATE SET points=points+excluded.points,correct_count=correct_count+1,updated_at=datetime('now')").bind(Number(body.winner),b.id,Number(body.winner)));
+          }
+          ops.push(db.prepare("UPDATE prediction_settings SET status='closed',updated_at=datetime('now') WHERE bout_id=?").bind(b.id));
           if (!isDraw && W.div===L.div && !W.champion && !L.champion && Number(W.rank)>Number(L.rank)) {
             if (W.unranked || Number(W.rank)>15) {
               ops.push(db.prepare("UPDATE fighters SET rank=?,unranked=0 WHERE id=?").bind(L.rank,W.id));

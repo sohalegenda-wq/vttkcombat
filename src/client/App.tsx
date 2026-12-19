@@ -455,8 +455,8 @@ function TrainingTab({ my, st, load }: any) {
         <select value={skill} onChange={e=>setSkill(e.target.value)} disabled={(training.session?.tries||0)>0}>
           <option value="strike">Удар</option><option value="defence">Защита</option><option value="grap">Борьба</option><option value="stam">Выносливость</option>
         </select>
-        <p className="mut">Попыток на кард: {training.session?.tries||0} из 3. Бонус: +2 к выбранному навыку.</p>
-        <button className="btn" disabled={busy || (training.session?.tries||0)>=3} onClick={beginSkill}>{busy?"Подождите…":"Начать тренировку навыка"}</button>
+        <p className="mut">Попыток на кард: {training.session?.tries||0} из {training.extraTraining?4:3}. Бонус: +2 к выбранному навыку.</p>
+        <button className="btn" disabled={busy || (training.session?.tries||0)>=(training.extraTraining?4:3)} onClick={beginSkill}>{busy?"Подождите…":"Начать тренировку навыка"}</button>
       </>}
     </> : <div className="card" style={{margin:"12px 0",background:"#f4f7fc",boxShadow:"none"}}>
       <b>Тренировка навыков сейчас недоступна</b><p className="mut">{training?.reason||"Проверяем доступность…"}</p>

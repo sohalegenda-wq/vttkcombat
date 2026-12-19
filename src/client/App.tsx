@@ -259,7 +259,8 @@ export default function App() {
     ),
 
     card: <CardTab st={st} call={call} setSheet={setSheet} byId={byId} />,
-    camp: <WeightCampTab st={st} my={my} load={load} />,\n    holiday: <HolidayTab st={st} load={load} />,
+    camp: <WeightCampTab st={st} my={my} load={load} />,
+    holiday: <HolidayTab st={st} load={load} />,
     broadcasts: <BroadcastsTab st={st} call={call} setSheet={setSheet} load={load} />,
     stats: <StatisticsTab st={st} call={call} setSheet={setSheet} />,
     clubs: <ClubsTab st={st} call={call} setSheet={setSheet} />,

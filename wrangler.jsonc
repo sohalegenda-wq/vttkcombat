@@ -23,6 +23,7 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["FightRoom"] }
   ],
+  "ai": { "binding": "AI" },
   "vars": {
     "ADMINS": "mebona,raufrauff"
   }

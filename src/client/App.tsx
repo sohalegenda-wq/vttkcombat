@@ -369,7 +369,8 @@ function HolidayTab({st,load}:any) {
   </div>;
 }
 
-\nconst Header = ({ st, my }: any) => (
+
+const Header = ({ st, my }: any) => (
   <header><div className="in">
     <div className="logo">VTTK <i>KOMBAT</i></div>
     <div className="bal">{my ? money(my.balance) : "@" + (st?.me || tgUser?.username || "гость")}</div>

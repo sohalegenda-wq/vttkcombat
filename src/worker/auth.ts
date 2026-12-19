@@ -3,6 +3,7 @@ export interface Env {
   ROOM: DurableObjectNamespace;
   ASSETS: Fetcher;
   ADMINS: string;
+  AI: Ai;
   BOT_TOKEN: string;
   ALLOW_DEV?: string;
 }

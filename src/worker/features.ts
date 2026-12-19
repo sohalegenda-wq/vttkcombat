@@ -253,6 +253,26 @@ export async function handleFeatures(path: string, env: Env, username: string, a
         await db.prepare("INSERT INTO press_conference_messages(conference_id,username,fighter_id,kind,text) VALUES(?,?,?,'fighter',?)").bind(id,username,f.fighter_id,text).run();
         return json({ok:true});
       }
+      case "/api/features/press/ask": {
+        const f=await me(), id=Number(body.id), target=Number(body.target_fighter_id||0), text=String(body.text||"").trim();
+        if(!Number.isInteger(id)||!text||text.length>1500) return bad("Вопрос должен содержать до 1500 символов");
+        const conf=await db.prepare("SELECT status FROM press_conferences WHERE id=?").bind(id).first<any>();
+        if(!conf||conf.status!=="open") return bad("Приём вопросов закрыт");
+        if(target!==0 && !await db.prepare("SELECT 1 FROM press_conference_fighters WHERE conference_id=? AND fighter_id=?").bind(id,target).first()) return bad("Этот боец не участвует в конференции");
+        await db.prepare("INSERT INTO press_conference_messages(conference_id,username,fighter_id,kind,text,target_fighter_id) VALUES(?,?,?,'question',?,?)").bind(id,username,f.fighter_id,text,target||null).run();
+        return json({ok:true});
+      }
+      case "/api/features/press/answer": {
+        const f=await me(), questionId=Number(body.question_id), text=String(body.text||"").trim();
+        if(!Number.isInteger(questionId)||!text||text.length>1500) return bad("Ответ должен содержать до 1500 символов");
+        const q=await db.prepare("SELECT m.*,p.status FROM press_conference_messages m JOIN press_conferences p ON p.id=m.conference_id WHERE m.id=? AND m.kind='question'").bind(questionId).first<any>();
+        if(!q||q.status!=="open") return bad("Вопрос недоступен");
+        const target=q.target_fighter_id;
+        if(target===null) { needAdmin(); }
+        else if(target!==f.fighter_id) return bad("Вопрос адресован другому бойцу");
+        await db.prepare("INSERT INTO press_conference_messages(conference_id,username,fighter_id,kind,text,target_fighter_id,reply_to_id) VALUES(?,?,?,'answer',?,?,?)").bind(q.conference_id,username,target===null?null:f.fighter_id,text,target,questionId).run();
+        return json({ok:true});
+      }
       case "/api/features/press/question": {
         needAdmin();
         const id=Number(body.id), text=String(body.text||"").trim();

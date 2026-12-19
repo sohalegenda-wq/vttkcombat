@@ -58,7 +58,7 @@ export default function App() {
     return () => { clearInterval(poll); socket.close(); };
   }, [st?.me]);
 
-  const call = (p: string, b?: any) => api(p, b || {}).then(r => { load(); setSheet(null); return r; })
+  const call = (p: string, b?: any) => api(p, b || {}).then(async r => { if(p==="/features/journal/react") await api("/holiday/task",{task:"react"}).catch(()=>{}); load(); setSheet(null); return r; })
     .catch(e => setSheet(<><h3>{e.message}</h3><button className="btn" onClick={() => setSheet(null)}>Ок</button></>));
 
   if (err) return <div className="wrap"><div className="card"><h3>Вход невозможен</h3><p className="mut">{err}</p>
@@ -226,7 +226,7 @@ export default function App() {
       <>
         <div className="sub">
           {categoryRows.map((x:any) =>
-            <button key={x.key} className={rosterMode === "weight" && div === x.key ? "on" : ""} onClick={() => {setDiv(x.key);setRosterMode("weight");}}>{x.title}</button>)}
+            <button key={x.key} className={rosterMode === "weight" && div === x.key ? "on" : ""} onClick={() => {setDiv(x.key);setRosterMode("weight");api("/holiday/task",{task:"roster:"+x.key}).catch(()=>{});}}>{x.title}</button>)}
           <button className={rosterMode === "p4p" ? "on" : ""} onClick={() => setRosterMode("p4p")}>Рейтинг P4P</button>
         </div>
         {rosterMode === "p4p" ? <P4PTab st={st} call={call} setSheet={setSheet} /> : <>
@@ -259,7 +259,7 @@ export default function App() {
     ),
 
     card: <CardTab st={st} call={call} setSheet={setSheet} byId={byId} />,
-    camp: <WeightCampTab st={st} my={my} load={load} />,
+    camp: <WeightCampTab st={st} my={my} load={load} />,\n    holiday: <HolidayTab st={st} load={load} />,
     broadcasts: <BroadcastsTab st={st} call={call} setSheet={setSheet} load={load} />,
     stats: <StatisticsTab st={st} call={call} setSheet={setSheet} />,
     clubs: <ClubsTab st={st} call={call} setSheet={setSheet} />,
@@ -295,7 +295,7 @@ export default function App() {
       <Header st={st} my={my} />
       <div className="wrap">{screens[tab]}</div>
       <nav>
-        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["broadcasts", "Трансляции"], ["clubs", "Клубы"], ["journalism", "Журналистика"], ["stats", "Статистика"], ["camp", "Весогонка + AI"], ["training", "Тренировки"], ["fighters", "Бойцы"], ["more", "Ещё"]]
+        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["broadcasts", "Трансляции"], ["clubs", "Клубы"], ["journalism", "Журналистика"], ["stats", "Статистика"], ["camp", "Весогонка + AI"], ["holiday", "Новогоднее событие"], ["training", "Тренировки"], ["fighters", "Бойцы"], ["more", "Ещё"]]}
           .map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}
       </nav>
 
@@ -313,7 +313,7 @@ export default function App() {
         onEnd={(rate: string | null) => {
           const oppName = match.a === st.me ? match.b : match.a;
           const oppFighter = st.online.find((o: any) => o.username === oppName);
-          api("/fight/done", { mode: match.mode, rate, opponentFighterId: oppFighter?.fighter_id });
+          api("/fight/done", { mode: match.mode, rate, opponentFighterId: oppFighter?.fighter_id }).then(()=>api("/holiday/task",{task:match.mode==="spar"?"spar":match.mode==="grap"?"grap":""}).catch(()=>{}));
           setMatch(null); load();
         }} />}
 
@@ -322,7 +322,53 @@ export default function App() {
   );
 }
 
-const Header = ({ st, my }: any) => (
+
+function Snowfall() {
+  return <><style>{`.holiday-snow{position:fixed;inset:0;pointer-events:none;z-index:20;overflow:hidden;color:#8ab7e8;opacity:.55;font-size:18px}.holiday-snow span{position:absolute;top:-24px;animation:holiday-fall 12s linear infinite}.holiday-snow span:nth-child(2n){animation-duration:16s}.holiday-snow span:nth-child(3n){animation-duration:20s}@keyframes holiday-fall{to{transform:translateY(110vh) rotate(360deg)}}`}</style><div className="holiday-snow" aria-hidden="true">{Array.from({length:18},(_,i)=><span key={i} style={{left:(i*37%100)+"%",animationDelay:(i%9*-1.7)+"s"}}>❄</span>)}</div></>;
+}
+
+function HolidayTab({st,load}:any) {
+  const [data,setData]=useState<any>(null);
+  const [skill,setSkill]=useState("strike");
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const refresh=()=>api("/holiday/state").then(setData).catch((e:any)=>setMessage(e.message));
+  useEffect(()=>{refresh();},[]);
+  const mark=async(task:string)=>{try{await api("/holiday/task",{task});await refresh();}catch(e:any){setMessage(e.message);}};
+  const claimDaily=async()=>{setBusy(true);try{await api("/holiday/daily-claim",{});setMessage("Получено +7 очков события");await refresh();}catch(e:any){setMessage(e.message);}finally{setBusy(false);}};
+  const claimReward=async(milestone:number)=>{setBusy(true);try{await api("/holiday/reward-claim",{milestone,skill});setMessage("Награда за "+milestone+" очков получена");await refresh();load();}catch(e:any){setMessage(e.message);}finally{setBusy(false);}};
+  if(!data) return <div className="card"><h3>Новогоднее событие</h3><p className="mut">Загрузка…</p></div>;
+  const event=data.event;
+  const tasks=data.tasks||{};
+  const categories=data.categories||[];
+  const spar=Number(tasks.spar?.completed||0);
+  const taskRows=[
+    {key:"spar",title:"Провести 3 спарринга",done:spar>=3,detail:spar+"/3"},
+    {key:"grap",title:"Провести 1 схватку",done:Number(tasks.grap?.completed||0)>=1},
+    {key:"hall",title:"Посетить зал славы",done:Number(tasks.hall?.completed||0)>=1},
+    {key:"react",title:"Поставить реакцию на публикацию",done:Number(tasks.react?.completed||0)>=1},
+    {key:"roster",title:"Посетить все весовые категории",done:categories.length>0&&categories.every((c:any)=>Number(tasks["roster:"+c.key]?.completed||0)>=1),detail:categories.map((c:any)=>c.title+": "+(tasks["roster:"+c.key]?.completed?"✓":"—")).join(" · ")}
+  ];
+  const dailyClaimed=Boolean(tasks.daily_reward?.claimed);
+  const rewards=[["5","$1 000"],["15","Билет лечения травмы на 1 турнир"],["30","+1% к выбранному навыку на следующий бой"],["40","Второй секундант на следующий бой"],["50","+1 очко клубу"],["60","Дополнительная тренировка на следующий бой"],["70","$50 000"],["80","Разовое разрешение на сообщение в «Вызовы» и «Беседа»"],["90","+4 очка клубу"],["100","+3% к выбранному навыку навсегда"]];
+  const claimed=data.claimed||[];
+  const ended=!event?.active;
+  return <div className="card">
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12}}><div><h2 style={{marginBottom:4}}>Новогоднее событие</h2><p className="mut">20 дней · зимний сезон VTTK</p></div><div style={{fontSize:34}}>❄</div></div>
+    {ended?<p className="bd">Событие завершено.</p>:<><p className="mut">Завершение: {new Date(String(event.ends_at).replace(" ","T")+"Z").toLocaleString("ru-RU")}</p>
+    <h3>{data.points} / 100 очков</h3><div className="bar"><i style={{width:Math.min(100,data.points)+"%"}}/></div>
+    <h3 style={{marginTop:20}}>Ежедневные задания</h3>
+    {taskRows.map(t=><div className="li" key={t.key}><div className="g"><b>{t.title}</b>{t.detail&&<span className="mut">{t.detail}</span>}</div><b className={t.done?"ok":"mut"}>{t.done?"Выполнено":"Не выполнено"}</b></div>)}
+    <button className="btn" disabled={busy||dailyClaimed||!taskRows.every(t=>t.done)} onClick={claimDaily}>{dailyClaimed?"Награда получена":"Получить +7 очков"}</button>
+    <h3 style={{marginTop:22}}>Награды события</h3>
+    {rewards.map(([m,label])=>{const n=Number(m),done=claimed.includes(n);return <div className="li" key={m}><div className="g"><b>{m} очков</b><span className="mut">{label}</span></div>{done?<span className="ok">Получено</span>:<button className="btn sec" style={{width:"auto",padding:"8px 10px",margin:0}} disabled={busy||data.points<n} onClick={()=>claimReward(n)}>Забрать</button>}</div>;})}
+    <label>Навык для награды +1% / +3%</label><select value={skill} onChange={e=>setSkill(e.target.value)}><option value="strike">Удар</option><option value="defence">Защита</option><option value="grap">Борьба</option><option value="stam">Выносливость</option></select>
+    </>}
+    {message&&<p className="mut">{message}</p>}
+  </div>;
+}
+
+\nconst Header = ({ st, my }: any) => (
   <header><div className="in">
     <div className="logo">VTTK <i>KOMBAT</i></div>
     <div className="bal">{my ? money(my.balance) : "@" + (st?.me || tgUser?.username || "гость")}</div>
@@ -650,7 +696,7 @@ function WeightCampTab({st,my,load}:any) {
   const [secondsLeft,setSecondsLeft]=useState(90);
   const [aiTactic,setAiTactic]=useState("");
   const [aiPlan,setAiPlan]=useState("");
-  const [aiTemplate,setAiTemplate]=useState("");
+  const [aiTemplate,setAiTemplate]=useState(st.campAiTemplate?.template||"");
   const [aiBusy,setAiBusy]=useState(false);
   const keys=["training","nutrition","recovery","rest"];
   const persistDraft=async(next:any[])=>{
@@ -713,7 +759,7 @@ function WeightCampTab({st,my,load}:any) {
     {st.admin&&<div style={{margin:"12px 0",padding:12,border:"1px solid var(--line)",borderRadius:12}}>
       <b>Шаблон проверки Workers AI</b>
       <textarea value={aiTemplate} onChange={e=>setAiTemplate(e.target.value)} rows={5} maxLength={12000} placeholder="Критерии оценки тактики и игрового плана"/>
-      <button className="btn sec" onClick={()=>api("/camp/template",{template:aiTemplate}).then(()=>setMessage("Шаблон сохранён")).catch((e:any)=>setMessage(e.message))}>Внести шаблон</button>
+      <div className="row"><button className="btn sec" onClick={()=>api("/camp/template",{template:aiTemplate}).then(()=>setMessage("Шаблон сохранён")).catch((e:any)=>setMessage(e.message))}>Внести шаблон</button><button className="btn gray" onClick={()=>api("/camp/template/delete",{}).then(()=>{setAiTemplate("");setMessage("Шаблон удалён");}).catch((e:any)=>setMessage(e.message))}>Удалить шаблон</button></div>
     </div>}
     <div style={{margin:"12px 0",padding:12,border:"1px solid var(--line)",borderRadius:12}}>
       <b>Проверка тактики и плана</b>
@@ -781,7 +827,7 @@ function MoreTab({ st, call, setSheet }: any) {
     </div>
 
     <div className="row">
-      <button className="btn sec" onClick={() => { api("/quest/visit", { key: "hall" }); api("/hall").then(h =>
+      <button className="btn sec" onClick={() => { api("/quest/visit", { key: "hall" }); api("/holiday/task",{task:"hall"}).catch(()=>{}); api("/hall").then(h =>
         setSheet(<><h3>Зал славы VTTK</h3>{h.length ? h.map((x: any) =>
           <div className="card" key={x.id}><b>@{x.username}</b><p className="mut">{x.dossier}</p></div>)
           : <p className="mut">Пусто</p>}</>)); }}>Зал славы VTTK</button>

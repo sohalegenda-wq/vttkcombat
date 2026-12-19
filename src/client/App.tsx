@@ -651,6 +651,7 @@ function WeightCampTab({st,my,load}:any) {
   const [aiTactic,setAiTactic]=useState("");
   const [aiPlan,setAiPlan]=useState("");
   const [aiTemplate,setAiTemplate]=useState("");
+  const [aiBusy,setAiBusy]=useState(false);
   const keys=["training","nutrition","recovery","rest"];
   const persistDraft=async(next:any[])=>{
     try { await api("/camp/draft",{plan:next}); load(); }
@@ -721,7 +722,7 @@ function WeightCampTab({st,my,load}:any) {
       <textarea value={aiTactic} onChange={e=>setAiTactic(e.target.value)} rows={4} maxLength={6000}/>
       <label>План весогонки</label>
       <textarea value={aiPlan} onChange={e=>setAiPlan(e.target.value)} rows={4} maxLength={6000}/>
-      <button className="btn" disabled={aiTactic.trim().length<20||aiPlan.trim().length<20} onClick={()=>api("/camp/ai-submit",{tactic:aiTactic,plan:aiPlan}).then((r:any)=>setMessage("Проверка: "+r.review.score+"/100. Весогонка: "+r.review.weight_cut+" Состояние: "+r.review.condition+" Восстановление: "+r.review.recovery)).catch((e:any)=>setMessage(e.message))}>Отправить на проверку</button>
+      <button className="btn" disabled={aiBusy} onClick={async()=>{if(aiTactic.trim().length<20||aiPlan.trim().length<20){setMessage("Заполни оба поля: минимум 20 символов в каждом.");return;}setAiBusy(true);setMessage("ИИ проверяет материалы…");try{const r:any=await api("/camp/ai-submit",{tactic:aiTactic,plan:aiPlan});setMessage("Проверка: "+r.review.score+"/100. Весогонка: "+r.review.weight_cut+" Состояние: "+r.review.condition+" Восстановление: "+r.review.recovery);}catch(e:any){setMessage("Ошибка ИИ: "+(e?.message||"не удалось отправить запрос"));}finally{setAiBusy(false);}}}>{aiBusy?"ИИ проверяет…":"Отправить на проверку"}</button>
     </div>
     <p className="mut">Игровая симуляция подготовки. Выборы не являются рекомендациями по реальному снижению веса.</p>
     {saved?.status==="completed" ? <>

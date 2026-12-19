@@ -638,6 +638,9 @@ function WeightCampTab({st,my,load}:any) {
   const [running,setRunning]=useState(st.campPlan?.status==="in_progress");
   const [message,setMessage]=useState("");
   const [secondsLeft,setSecondsLeft]=useState(90);
+  const [aiTactic,setAiTactic]=useState("");
+  const [aiPlan,setAiPlan]=useState("");
+  const [aiTemplate,setAiTemplate]=useState("");
   const keys=["training","nutrition","recovery","rest"];
   const persistDraft=async(next:any[])=>{
     try { await api("/camp/draft",{plan:next}); load(); }
@@ -696,6 +699,20 @@ function WeightCampTab({st,my,load}:any) {
   if(st.myBout && myWeighin==="admin_approved" && !saved) return <div className="card"><h3>Весогонка</h3><p className="ok">Администратор подтвердил допуск к бою.</p></div>;
   return <div className="card">
     <h3>Весогонка</h3>
+    {st.admin&&<div style={{margin:"12px 0",padding:12,border:"1px solid var(--line)",borderRadius:12}}>
+      <b>Шаблон проверки Workers AI</b>
+      <textarea value={aiTemplate} onChange={e=>setAiTemplate(e.target.value)} rows={5} maxLength={12000} placeholder="Критерии оценки тактики и игрового плана"/>
+      <button className="btn sec" onClick={()=>api("/camp/template",{template:aiTemplate}).then(()=>setMessage("Шаблон сохранён")).catch((e:any)=>setMessage(e.message))}>Внести шаблон</button>
+    </div>}
+    <div style={{margin:"12px 0",padding:12,border:"1px solid var(--line)",borderRadius:12}}>
+      <b>Проверка тактики и плана</b>
+      <p className="mut">Доступно участникам главного и соглавного боя. Оценка относится только к игровой симуляции.</p>
+      <label>Тактика</label>
+      <textarea value={aiTactic} onChange={e=>setAiTactic(e.target.value)} rows={4} maxLength={6000}/>
+      <label>План весогонки</label>
+      <textarea value={aiPlan} onChange={e=>setAiPlan(e.target.value)} rows={4} maxLength={6000}/>
+      <button className="btn" disabled={aiTactic.trim().length<20||aiPlan.trim().length<20} onClick={()=>api("/camp/ai-submit",{tactic:aiTactic,plan:aiPlan}).then((r:any)=>setMessage("Проверка: "+r.review.score+"/100. Весогонка: "+r.review.weight_cut+" Состояние: "+r.review.condition+" Восстановление: "+r.review.recovery)).catch((e:any)=>setMessage(e.message))}>Отправить на проверку</button>
+    </div>
     <p className="mut">Игровая симуляция подготовки. Выборы не являются рекомендациями по реальному снижению веса.</p>
     {saved?.status==="completed" ? <>
       <h4>Итог весогонки</h4>

@@ -742,7 +742,7 @@ export default {
 
         case "/api/training/start": {
           const f = await myFighter(env, me.username);
-          const skillMap: Record<string,string> = { strike:"Ударная техника", grap:"Борьба", stam:"Выносливость" };
+          const skillMap: Record<string,string> = { strike:"Удар", defence:"Защита", grap:"Борьба", stam:"Выносливость" };
           if (!skillMap[body.skill]) return bad("Неизвестный навык");
           if (f.champion) return bad("Чемпионам тренировки недоступны");
           const injury = await db.prepare("SELECT fighter_id FROM injuries WHERE fighter_id=?").bind(f.id).first<any>();
@@ -774,7 +774,7 @@ export default {
             await db.prepare("UPDATE training_sessions SET failures=?,attempts=10,updated_at=datetime('now') WHERE fighter_id=?").bind(fails,f.id).run();
             return json({ ok:true, success:false, tries_left:Math.max(0,3-session.tries) });
           }
-          const col = ({strike:"strike",grap:"grap",stam:"stam"} as any)[skill];
+          const col = ({strike:"strike",defence:"defence",grap:"grap",stam:"stam"} as any)[skill];
           const boost = JSON.stringify({ skill, amount:2, bout_id:bout.id });
           await db.batch([
             db.prepare(`UPDATE fighters SET ${col}=MIN(100,${col}+2), boost=? WHERE id=?`).bind(boost,f.id),

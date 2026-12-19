@@ -20,7 +20,7 @@ const QUESTS: [string, string, number][] = [
 ];
 
 async function ensureSchema(db: D1Database, admins: string): Promise<void> {
-const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=5").first<any>().catch(() => null);
+const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=6").first<any>().catch(() => null);
 if (ready) return;
 const previous = await db.prepare("SELECT version FROM app_schema_meta WHERE version=1 AND NOT EXISTS (SELECT 1 FROM app_schema_meta WHERE version=2)").first<any>().catch(() => null);
 if (previous) {
@@ -31,6 +31,12 @@ if (previous) {
   await db.prepare("CREATE TABLE IF NOT EXISTS journalism_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, text TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_journal_comments_post ON journalism_comments(post_id,id)").run();
   await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (2)").run();
+  return;
+}
+const previousV5 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=5").first<any>().catch(() => null);
+if (previousV5) {
+  try { await db.prepare("ALTER TABLE press_conference_messages ADD COLUMN target_fighter_id INTEGER").run(); } catch {}
+  await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (6)").run();
   return;
 }
 const previousV4 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=4").first<any>().catch(() => null);

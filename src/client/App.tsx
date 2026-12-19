@@ -293,9 +293,10 @@ export default function App() {
   return (
     <>
       <Header st={st} my={my} />
+      <Snowfall />
       <div className="wrap">{screens[tab]}</div>
       <nav>
-        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["broadcasts", "Трансляции"], ["clubs", "Клубы"], ["journalism", "Журналистика"], ["stats", "Статистика"], ["camp", "Весогонка + AI"], ["holiday", "Новогоднее событие"], ["training", "Тренировки"], ["fighters", "Бойцы"], ["more", "Ещё"]]}
+        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["broadcasts", "Трансляции"], ["clubs", "Клубы"], ["journalism", "Журналистика"], ["stats", "Статистика"], ["camp", "Весогонка + AI"], ["holiday", "Новогоднее событие"], ["training", "Тренировки"], ["fighters", "Бойцы"], ["more", "Ещё"]]
           .map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}
       </nav>
 
@@ -334,7 +335,6 @@ function HolidayTab({st,load}:any) {
   const [message,setMessage]=useState("");
   const refresh=()=>api("/holiday/state").then(setData).catch((e:any)=>setMessage(e.message));
   useEffect(()=>{refresh();},[]);
-  const mark=async(task:string)=>{try{await api("/holiday/task",{task});await refresh();}catch(e:any){setMessage(e.message);}};
   const claimDaily=async()=>{setBusy(true);try{await api("/holiday/daily-claim",{});setMessage("Получено +7 очков события");await refresh();}catch(e:any){setMessage(e.message);}finally{setBusy(false);}};
   const claimReward=async(milestone:number)=>{setBusy(true);try{await api("/holiday/reward-claim",{milestone,skill});setMessage("Награда за "+milestone+" очков получена");await refresh();load();}catch(e:any){setMessage(e.message);}finally{setBusy(false);}};
   if(!data) return <div className="card"><h3>Новогоднее событие</h3><p className="mut">Загрузка…</p></div>;
@@ -421,7 +421,7 @@ function TrainingTab({ my, st, load }: any) {
   };
   const startBot=async()=>{
     setBusy(true);setMessage("");
-    try { await api("/fight/bot",{mode:botMode}); load(); }
+    try { await api("/fight/bot",{mode:botMode}); await api("/holiday/task",{task:botMode}).catch(()=>{}); load(); }
     catch(e:any){setMessage(e.message);}
     finally{setBusy(false);}
   };

@@ -36,6 +36,7 @@ if (previous) {
 const previousV5 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=5").first<any>().catch(() => null);
 if (previousV5) {
   try { await db.prepare("ALTER TABLE press_conference_messages ADD COLUMN target_fighter_id INTEGER").run(); } catch {}
+  try { await db.prepare("ALTER TABLE press_conference_messages ADD COLUMN reply_to_id INTEGER").run(); } catch {}
   await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (6)").run();
   return;
 }

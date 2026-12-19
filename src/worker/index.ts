@@ -238,8 +238,18 @@ export default {
         const next=[...claimed,milestone];
         const ops:any[]=[db.prepare("UPDATE holiday_progress SET claimed=?,updated_at=datetime('now') WHERE username=?").bind(JSON.stringify(next),me.username)];
         if (milestone===5) ops.push(db.prepare("UPDATE fighters SET balance=balance+1000 WHERE id=?").bind(fighterId));
-        if (milestone===15) ops.push(db.prepare("INSERT INTO holiday_reward_inventory(username,reward) VALUES(?,'injury_treatment_ticket')").bind(me.username));
-        if (milestone===30) ops.push(db.prepare("INSERT INTO holiday_skill_bonuses(username,skill,amount,scope) VALUES(?,?,1,'next_fight')").bind(me.username,skill));
+        if (milestone===15) {
+          const injury=await db.prepare("SELECT miss FROM injuries WHERE fighter_id=?").bind(fighterId).first<any>();
+          if (injury && Number(injury.miss)>1) ops.push(db.prepare("UPDATE injuries SET miss=miss-1 WHERE fighter_id=?").bind(fighterId));
+          else if (injury) ops.push(db.prepare("DELETE FROM injuries WHERE fighter_id=?").bind(fighterId));
+          else ops.push(db.prepare("INSERT INTO holiday_reward_inventory(username,reward) VALUES(?,'injury_treatment_ticket')").bind(me.username));
+        }
+        if (milestone===30) {
+          const fighter=await db.prepare("SELECT boost FROM fighters WHERE id=?").bind(fighterId).first<any>();
+          if (fighter?.boost) return bad("Сначала заверши текущий временный бонус к навыку");
+          const col=({strike:"strike",defence:"defence",grap:"grap",stam:"stam"} as any)[skill];
+          ops.push(db.prepare(`UPDATE fighters SET ${col}=MIN(100,${col}+1),boost=? WHERE id=?`).bind(JSON.stringify({skill,amount:1,scope:"next_fight"}),fighterId));
+        }
         if (milestone===40) ops.push(db.prepare("INSERT INTO holiday_reward_inventory(username,reward) VALUES(?,'extra_secondant')").bind(me.username));
         if (milestone===50 || milestone===90) {
           if (!club) return bad("Для клубных очков нужно состоять в клубе");
@@ -248,7 +258,10 @@ export default {
         if (milestone===60) ops.push(db.prepare("INSERT INTO holiday_reward_inventory(username,reward) VALUES(?,'extra_training')").bind(me.username));
         if (milestone===70) ops.push(db.prepare("UPDATE fighters SET balance=balance+50000 WHERE id=?").bind(fighterId));
         if (milestone===80) ops.push(db.prepare("INSERT INTO holiday_message_permissions(username,channel) VALUES(?,'Вызовы'),(?,'Беседа')").bind(me.username,me.username));
-        if (milestone===100) ops.push(db.prepare("INSERT INTO holiday_skill_bonuses(username,skill,amount,scope) VALUES(?,?,3,'permanent')").bind(me.username,skill));
+        if (milestone===100) {
+          const col=({strike:"strike",defence:"defence",grap:"grap",stam:"stam"} as any)[skill];
+          ops.push(db.prepare(`UPDATE fighters SET ${col}=MIN(100,${col}+3) WHERE id=?`).bind(fighterId));
+        }
         await db.batch(ops);
         return json({ok:true,milestone});
       }
@@ -716,7 +729,7 @@ export default {
           };
           const restore = (fighter:any) => {
             if (!fighter?.boost) return null;
-            try { const x=JSON.parse(fighter.boost); const col=({strike:"strike",grap:"grap",stam:"stam"} as any)[x.skill];
+            try { const x=JSON.parse(fighter.boost); const col=({strike:"strike",defence:"defence",grap:"grap",stam:"stam"} as any)[x.skill];
               return col ? db.prepare(`UPDATE fighters SET ${col}=MAX(0,${col}-?),boost=NULL WHERE id=?`).bind(Number(x.amount)||2,fighter.id) : null;
             } catch { return null; }
           };
@@ -825,7 +838,8 @@ export default {
           const injury = await db.prepare("SELECT fighter_id FROM injuries WHERE fighter_id=?").bind(f.id).first<any>();
           const bout = await db.prepare("SELECT * FROM bouts WHERE page=0 AND cancelled=0 AND winner_id IS NULL AND method IS NULL AND (a_id=? OR b_id=?) LIMIT 1").bind(f.id, f.id).first<any>();
           const session = await db.prepare("SELECT * FROM training_sessions WHERE fighter_id=?").bind(f.id).first<any>();
-          return json({ eligible: !!bout && !f.champion && !injury, bout, session: session?.bout_id === bout?.id ? session : null,
+          const extraTraining=!!(await db.prepare("SELECT id FROM holiday_reward_inventory WHERE username=? AND reward='extra_training' AND used=0 LIMIT 1").bind(me.username).first());
+          return json({ eligible: !!bout && !f.champion && !injury, extraTraining, bout, session: session?.bout_id === bout?.id ? session : null,
             reason: f.champion ? "Чемпионам тренировки недоступны" : injury ? "Боец травмирован" : !bout ? "Нет боя в текущем карде" : "" });
         }
 
@@ -844,11 +858,13 @@ export default {
               .bind(f.id,bout.id,body.skill).run();
             session = { fighter_id:f.id,bout_id:bout.id,skill:body.skill,attempts:0,failures:0,completed:0,tries:0 };
           }
-          if (session.completed || (session.tries||0) >= 3) return bad("Лимит тренировок на этот кард исчерпан");
+          const extraToken=(session.tries||0)>=3 ? await db.prepare("SELECT id FROM holiday_reward_inventory WHERE username=? AND reward='extra_training' AND used=0 ORDER BY id LIMIT 1").bind(me.username).first<any>() : null;
+          if (session.completed || ((session.tries||0)>=3 && !extraToken)) return bad("Лимит тренировок на этот кард исчерпан");
+          if (extraToken) await db.prepare("UPDATE holiday_reward_inventory SET used=1 WHERE id=?").bind(extraToken.id).run();
           if ((session.tries||0) > 0 && session.skill !== body.skill) return bad("Навык уже выбран на этот кард");
           await db.prepare("UPDATE training_sessions SET skill=?,tries=tries+1,attempts=0,failures=0,updated_at=datetime('now') WHERE fighter_id=?")
             .bind(body.skill,f.id).run();
-          return json({ ok:true, skill:body.skill, tries:(session.tries||0)+1, remaining:2 });
+          return json({ ok:true, skill:body.skill, tries:(session.tries||0)+1, remaining:Math.max(0,3-(session.tries||0)) });
         }
 
         case "/api/training/finish": {

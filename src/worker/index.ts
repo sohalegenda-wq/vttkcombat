@@ -835,10 +835,34 @@ export default {
           const template=await db.prepare("SELECT template FROM camp_ai_templates WHERE id=1").first<any>();
           if(!template?.template) return bad("Администратор ещё не внёс шаблон проверки");
           const prompt="Ты проверяешь только вымышленную игровую заявку. Не давай реальных советов по снижению веса, обезвоживанию, голоданию, сауне, тренировкам или медицинским действиям. Оцени соответствие шаблону и внутреннюю логику текста. Верни только JSON с полями score (0-100), weight_cut (строка), condition (строка), recovery (строка), notes (строка).\nШАБЛОН:\n"+template.template+"\nТАКТИКА:\n"+tactic+"\nПЛАН:\n"+plan;
-          const response:any=await env.AI.run("@cf/meta/llama-3.1-8b-instruct",{messages:[{role:"system",content:"Проверяй игровые тексты. Не создавай инструкции для реальной весогонки."},{role:"user",content:prompt}],max_tokens:700});
-          const raw=String(response?.response||response?.result?.response||"");
+          let response:any;
+          try {
+            response=await env.AI.run("@cf/meta/llama-3.1-8b-instruct",{
+              messages:[{role:"system",content:"Проверяй игровые тексты. Не создавай инструкции для реальной весогонки. Верни только JSON."},{role:"user",content:prompt}],
+              response_format:{type:"json_object"},
+              temperature:0.2,
+              max_tokens:700
+            });
+          } catch (error) {
+            console.error("Workers AI inference failed",error);
+            return bad("Сервис ИИ временно не ответил. Повтори отправку позже.",502);
+          }
+          const content=response?.choices?.[0]?.message?.content;
+          const payload=response?.response ?? response?.result?.response ?? content ?? response?.result?.choices?.[0]?.message?.content;
           let review:any;
-          try { const match=raw.match(/\{[\s\S]*\}/); if(!match) throw new Error(); review=JSON.parse(match[0]); } catch { return bad("ИИ вернул некорректный отчёт. Повтори отправку.",502); }
+          try {
+            if(payload && typeof payload==="object") review=payload;
+            else {
+              const raw=String(payload||"");
+              const match=raw.match(/\\{[\\s\\S]*\\}/);
+              if(!match) throw new Error("empty model response");
+              review=JSON.parse(match[0]);
+            }
+            if(!review || typeof review!=="object") throw new Error("invalid model payload");
+          } catch (error) {
+            console.error("Workers AI returned invalid review",error);
+            return bad("ИИ вернул некорректный отчёт. Повтори отправку.",502);
+          }
           review.score=Math.max(0,Math.min(100,Math.round(Number(review.score)||0)));
           for(const key of ["weight_cut","condition","recovery","notes"]) review[key]=String(review[key]||"").slice(0,1200);
           await db.prepare("INSERT INTO camp_ai_reviews(fighter_id,bout_id,username,tactic,plan,result) VALUES(?,?,?,?,?,?) ON CONFLICT(fighter_id,bout_id) DO UPDATE SET tactic=excluded.tactic,plan=excluded.plan,result=excluded.result,created_at=datetime('now')").bind(f.id,bout.id,me.username,tactic,plan,JSON.stringify(review)).run();

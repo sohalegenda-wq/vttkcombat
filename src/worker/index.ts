@@ -20,7 +20,7 @@ const QUESTS: [string, string, number][] = [
 ];
 
 async function ensureSchema(db: D1Database, admins: string): Promise<void> {
-const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=6").first<any>().catch(() => null);
+const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=7").first<any>().catch(() => null);
 if (ready) return;
 const previous = await db.prepare("SELECT version FROM app_schema_meta WHERE version=1 AND NOT EXISTS (SELECT 1 FROM app_schema_meta WHERE version=2)").first<any>().catch(() => null);
 if (previous) {
@@ -31,6 +31,14 @@ if (previous) {
   await db.prepare("CREATE TABLE IF NOT EXISTS journalism_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, text TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_journal_comments_post ON journalism_comments(post_id,id)").run();
   await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (2)").run();
+  return;
+}
+const previousV6 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=6").first<any>().catch(() => null);
+if (previousV6) {
+  await db.prepare("CREATE TABLE IF NOT EXISTS holiday_reward_inventory (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, reward TEXT NOT NULL, amount INTEGER NOT NULL DEFAULT 1, used INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS holiday_skill_bonuses (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, skill TEXT NOT NULL, amount INTEGER NOT NULL, scope TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS holiday_message_permissions (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, channel TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'available', message TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
+  await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (7)").run();
   return;
 }
 const previousV5 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=5").first<any>().catch(() => null);
@@ -164,6 +172,86 @@ export default {
       }
       const featureResponse = await handleFeatures(path, env, me.username, admin, body);
       if (featureResponse) return featureResponse;
+      if (path === "/api/camp/template/delete") {
+        need(admin);
+        await db.prepare("DELETE FROM camp_ai_templates WHERE id=1").run();
+        return json({ok:true});
+      }
+      if (path === "/api/holiday/state") {
+        let event=await db.prepare("SELECT * FROM holiday_event WHERE id=1").first<any>();
+        if (!event) {
+          await db.prepare("INSERT INTO holiday_event(id,starts_at,ends_at,active) VALUES(1,datetime('now'),datetime('now','+20 days'),1)").run();
+          event=await db.prepare("SELECT * FROM holiday_event WHERE id=1").first<any>();
+        }
+        if (Date.parse(String(event.ends_at).replace(" ","T")+"Z")<=Date.now()) {
+          await db.prepare("UPDATE holiday_event SET active=0 WHERE id=1").run();
+          event={...event,active:0};
+        }
+        const day=today();
+        const rows=(await db.prepare("SELECT task,completed,claimed FROM daily_task_progress WHERE username=? AND day=?").bind(me.username,day).all()).results as any[];
+        const categories=(await db.prepare("SELECT key,title FROM weight_categories ORDER BY rowid").all()).results as any[];
+        const tasks=Object.fromEntries(rows.map(x=>[x.task,{completed:Number(x.completed),claimed:Number(x.claimed)}]));
+        const progress=await db.prepare("SELECT points,claimed FROM holiday_progress WHERE username=?").bind(me.username).first<any>();
+        return json({event,tasks,categories,points:Number(progress?.points||0),claimed:JSON.parse(progress?.claimed||"[]")});
+      }
+      if (path === "/api/holiday/task") {
+        const task=String(body.task||"");
+        const allowed=["spar","grap","hall","react"];
+        let key=task;
+        if (task.startsWith("roster:")) {
+          const div=task.slice(7);
+          if (!await db.prepare("SELECT 1 FROM weight_categories WHERE key=?").bind(div).first()) return bad("Неизвестная весовая категория");
+        } else if (!allowed.includes(task)) return bad("Неизвестное задание");
+        const day=today();
+        const current=await db.prepare("SELECT completed FROM daily_task_progress WHERE username=? AND day=? AND task=?").bind(me.username,day,key).first<any>();
+        const max=task==="spar"?3:1;
+        const next=Math.min(max,Number(current?.completed||0)+1);
+        await db.prepare("INSERT INTO daily_task_progress(username,day,task,completed) VALUES(?,?,?,?) ON CONFLICT(username,day,task) DO UPDATE SET completed=excluded.completed,updated_at=datetime('now')").bind(me.username,day,key,next).run();
+        return json({ok:true,completed:next});
+      }
+      if (path === "/api/holiday/daily-claim") {
+        const day=today();
+        const categories=(await db.prepare("SELECT key FROM weight_categories").all()).results as any[];
+        const rows=(await db.prepare("SELECT task,completed FROM daily_task_progress WHERE username=? AND day=?").bind(me.username,day).all()).results as any[];
+        const done=new Map(rows.map((x:any)=>[x.task,Number(x.completed)]));
+        if ((done.get("spar")||0)<3 || (done.get("grap")||0)<1 || (done.get("hall")||0)<1 || (done.get("react")||0)<1 || categories.some((c:any)=>(done.get("roster:"+c.key)||0)<1)) return bad("Сначала выполни все ежедневные задания");
+        const claimed=await db.prepare("SELECT claimed FROM daily_task_progress WHERE username=? AND day=? AND task='daily_reward'").bind(me.username,day).first<any>();
+        if (claimed?.claimed) return bad("Награда за сегодня уже получена");
+        await db.batch([
+          db.prepare("INSERT INTO holiday_progress(username,points) VALUES(?,7) ON CONFLICT(username) DO UPDATE SET points=points+7,updated_at=datetime('now')").bind(me.username),
+          db.prepare("INSERT INTO daily_task_progress(username,day,task,completed,claimed) VALUES(?,?, 'daily_reward',1,1) ON CONFLICT(username,day,task) DO UPDATE SET claimed=1,updated_at=datetime('now')").bind(me.username,day)
+        ]);
+        return json({ok:true,added:7});
+      }
+      if (path === "/api/holiday/reward-claim") {
+        const milestone=Number(body.milestone), skill=String(body.skill||"");
+        const rewards=[5,15,30,40,50,60,70,80,90,100];
+        if (!rewards.includes(milestone)) return bad("Награда не найдена");
+        const p=await db.prepare("SELECT points,claimed FROM holiday_progress WHERE username=?").bind(me.username).first<any>();
+        if (Number(p?.points||0)<milestone) return bad("Недостаточно очков события");
+        const claimed=JSON.parse(p?.claimed||"[]");
+        if (claimed.includes(milestone)) return bad("Эта награда уже получена");
+        if ([30,100].includes(milestone) && !["strike","defence","grap","stam"].includes(skill)) return bad("Выбери навык");
+        const user=await db.prepare("SELECT fighter_id FROM users WHERE username=?").bind(me.username).first<any>();
+        const fighterId=Number(user?.fighter_id||0);
+        const club= fighterId ? await db.prepare("SELECT club_id FROM club_members WHERE fighter_id=?").bind(fighterId).first<any>() : null;
+        const next=[...claimed,milestone];
+        const ops:any[]=[db.prepare("UPDATE holiday_progress SET claimed=?,updated_at=datetime('now') WHERE username=?").bind(JSON.stringify(next),me.username)];
+        if (milestone===5) ops.push(db.prepare("UPDATE fighters SET balance=balance+1000 WHERE id=?").bind(fighterId));
+        if (milestone===15) ops.push(db.prepare("INSERT INTO holiday_reward_inventory(username,reward) VALUES(?,'injury_treatment_ticket')").bind(me.username));
+        if (milestone===30) ops.push(db.prepare("INSERT INTO holiday_skill_bonuses(username,skill,amount,scope) VALUES(?,?,1,'next_fight')").bind(me.username,skill));
+        if (milestone===40) ops.push(db.prepare("INSERT INTO holiday_reward_inventory(username,reward) VALUES(?,'extra_secondant')").bind(me.username));
+        if (milestone===50 || milestone===90) {
+          if (!club) return bad("Для клубных очков нужно состоять в клубе");
+          ops.push(db.prepare("UPDATE clubs SET points=points+? WHERE id=?").bind(milestone===50?1:4,club.club_id));
+        }
+        if (milestone===60) ops.push(db.prepare("INSERT INTO holiday_reward_inventory(username,reward) VALUES(?,'extra_training')").bind(me.username));
+        if (milestone===70) ops.push(db.prepare("UPDATE fighters SET balance=balance+50000 WHERE id=?").bind(fighterId));
+        if (milestone===80) ops.push(db.prepare("INSERT INTO holiday_message_permissions(username,channel) VALUES(?,'Вызовы'),(?,'Беседа')").bind(me.username,me.username));
+        if (milestone===100) ops.push(db.prepare("INSERT INTO holiday_skill_bonuses(username,skill,amount,scope) VALUES(?,?,3,'permanent')").bind(me.username,skill));
+        await db.batch(ops);
+        return json({ok:true,milestone});
+      }
       switch (path) {
         case "/api/state": {
           if (maintenance && !admin) return json({ me: me.username, admin, role, maintenance });
@@ -185,6 +273,7 @@ export default {
           const categories = (await db.prepare("SELECT * FROM weight_categories ORDER BY rowid").all()).results;
           const myBout = user?.fighter_id ? await db.prepare("SELECT b.*, CASE WHEN b.a_id=? THEN fb.name ELSE fa.name END AS opponent_name, CASE WHEN b.a_id=? THEN fb.img ELSE fa.img END AS opponent_img FROM bouts b JOIN fighters fa ON fa.id=b.a_id JOIN fighters fb ON fb.id=b.b_id WHERE b.page=0 AND b.cancelled=0 AND b.winner_id IS NULL AND b.method IS NULL AND (b.a_id=? OR b.b_id=?) ORDER BY b.id DESC LIMIT 1").bind(user.fighter_id,user.fighter_id,user.fighter_id,user.fighter_id).first() : null;
           const campPlan = user?.fighter_id ? await db.prepare("SELECT * FROM fighter_camp_plans WHERE fighter_id=?").bind(user.fighter_id).first() : null;
+          const campAiTemplate = admin ? await db.prepare("SELECT template FROM camp_ai_templates WHERE id=1").first<any>() : null;
           const adminCategoryRequests = admin ? (await db.prepare("SELECT r.*,f.name,f.owner FROM category_requests r JOIN fighters f ON f.id=r.fighter_id WHERE r.status='pending' ORDER BY r.id DESC").all()).results : [];
           const adminTakeRequests = admin ? (await db.prepare("SELECT * FROM fighter_take_requests WHERE status='pending' ORDER BY id DESC").all()).results : [];
           const notificationCount = admin ? Number((await db.prepare("SELECT COUNT(*) AS n FROM notifications").first<any>())?.n || 0) : 0;
@@ -203,7 +292,7 @@ export default {
           const broadcastRounds=(await db.prepare("SELECT * FROM broadcast_rounds ORDER BY broadcast_id,round_number").all()).results;
           const broadcastEvents=(await db.prepare("SELECT * FROM broadcast_events ORDER BY id").all()).results;
           const broadcastStats=(await db.prepare("SELECT s.*,f.name,f.img FROM broadcast_stats s JOIN fighters f ON f.id=s.fighter_id ORDER BY s.broadcast_id DESC,s.fighter_id").all()).results;
-          return json({ me: me.username, admin, role, maintenance, user, fighters, bouts, p4p, settings, online, bonus, camp, categories, myBout, campPlan, adminCategoryRequests, adminTakeRequests, notificationCount, broadcasts, broadcastRounds, broadcastEvents, broadcastStats, predictionSettings, myPredictions, predictionScores, myPredictionScore,
+          return json({ me: me.username, admin, role, maintenance, user, fighters, bouts, p4p, settings, online, bonus, camp, categories, myBout, campPlan, campAiTemplate, adminCategoryRequests, adminTakeRequests, notificationCount, broadcasts, broadcastRounds, broadcastEvents, broadcastStats, predictionSettings, myPredictions, predictionScores, myPredictionScore,
             quests: await questState(env, me.username) });
         }
 

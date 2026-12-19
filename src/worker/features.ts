@@ -270,7 +270,8 @@ export async function handleFeatures(path: string, env: Env, username: string, a
 }
 
 export async function awardClubWin(db: D1Database, boutId: number, fighterId: number) {
-  const member=await db.prepare("SELECT club_id FROM club_members WHERE fighter_id=?").bind(fighterId).first<any>();
+  const member=await db.prepare("SELECT m.club_id,f.champion FROM club_members m JOIN fighters f ON f.id=m.fighter_id WHERE m.fighter_id=?").bind(fighterId).first<any>();
   if (!member) return;
-  await db.prepare("INSERT OR IGNORE INTO club_point_awards(bout_id,fighter_id,club_id,points) VALUES(?,?,?,2)").bind(boutId,fighterId,member.club_id).run();
+  const points=member.champion ? 4 : 2;
+  await db.prepare("INSERT OR IGNORE INTO club_point_awards(bout_id,fighter_id,club_id,points) VALUES(?,?,?,?)").bind(boutId,fighterId,member.club_id,points).run();
 }

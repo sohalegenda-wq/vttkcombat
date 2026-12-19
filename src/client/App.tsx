@@ -145,6 +145,16 @@ export default function App() {
           <p className="mut">Репутация: {my.rep_up}👍 / {my.rep_down}👎 · Серия входов: {st.user.streak} дн.</p>
           {my.inj_type && <p className="bd">Травмирован: {my.inj_type} · {my.inj_sev} · пропуск {my.inj_miss} кард(ов)</p>}
           <p className={inCard ? "ok" : "mut"}>{inCard ? "Дерётся в следующем карде" : "Боя нет"}</p>
+          <div className="card" style={{marginTop:14,background:"#f4f7fc",boxShadow:"none"}}>
+            <b>Быстрый доступ</b>
+            <p className="mut" style={{margin:"6px 0 10px"}}>Новые функции находятся в отдельных вкладках ниже. Нажми нужный раздел:</p>
+            <div className="grid" style={{gridTemplateColumns:"1fr 1fr"}}>
+              <button className="btn sec" onClick={()=>setTab("camp")}>Весогонка + AI</button>
+              <button className="btn sec" onClick={()=>setTab("training")}>Тренировки</button>
+              <button className="btn sec" onClick={()=>setTab("clubs")}>Клубы и очки</button>
+              <button className="btn sec" onClick={()=>setTab("journalism")}>Пресс-конференции</button>
+            </div>
+          </div>
           <button className="btn sec" onClick={() => setSheet(
             st.myBout ? <><h3>Мой бой</h3><div className="li"><img src={st.myBout.opponent_img}/><div className="g"><b>{st.myBout.opponent_name}</b><span className="mut">{divTitle(byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.div)} · {byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.record} · Удар {byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.strike} · Защита {byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.defence} · Борьба {byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.grap} · Выносливость {byId(st.myBout.a_id===my.id?st.myBout.b_id:st.myBout.a_id)?.stam}</span></div></div><p className="mut">{st.myBout.tournament} · {st.myBout.importance}</p></> : <><h3>Мой бой</h3><p className="mut">Ты не получал бой.</p></>
           )}>Мой бой</button>
@@ -285,7 +295,7 @@ export default function App() {
       <Header st={st} my={my} />
       <div className="wrap">{screens[tab]}</div>
       <nav>
-        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["broadcasts", "Трансляции"], ["clubs", "Клубы"], ["journalism", "Журналистика"], ["stats", "Статистика"], ["camp", "Весогонка"], ["training", "Тренировка"], ["fighters", "Бойцы"], ["more", "Ещё"]]
+        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["broadcasts", "Трансляции"], ["clubs", "Клубы"], ["journalism", "Журналистика"], ["stats", "Статистика"], ["camp", "Весогонка + AI"], ["training", "Тренировки"], ["fighters", "Бойцы"], ["more", "Ещё"]]
           .map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}
       </nav>
 
@@ -339,7 +349,7 @@ function TrainingTab({ my, st, load }: any) {
   const [target,setTarget]=useState(0);
   const [result,setResult]=useState<any>(null);
   const directions=["ВЕРХ","НИЗ","ЛЕВО","ПРАВО"];
-  const skills:any={strike:"Ударная техника",grap:"Борьба",stam:"Выносливость"};
+  const skills:any={strike:"Удар",defence:"Защита",grap:"Борьба",stam:"Выносливость"};
   const refreshTraining=()=>api("/training/state").then(setTraining).catch((e:any)=>setMessage(e.message));
   useEffect(()=>{refreshTraining();},[]);
   const nextTarget=()=>setTarget(Math.floor(Math.random()*4));
@@ -395,7 +405,7 @@ function TrainingTab({ my, st, load }: any) {
       {training.session?.completed ? <p className="ok">Тренировка на этот кард уже завершена.</p> : <>
         <label>Выбери навык</label>
         <select value={skill} onChange={e=>setSkill(e.target.value)} disabled={(training.session?.tries||0)>0}>
-          <option value="strike">Ударная техника</option><option value="grap">Борьба</option><option value="stam">Выносливость</option>
+          <option value="strike">Удар</option><option value="defence">Защита</option><option value="grap">Борьба</option><option value="stam">Выносливость</option>
         </select>
         <p className="mut">Попыток на кард: {training.session?.tries||0} из 3. Бонус: +2 к выбранному навыку.</p>
         <button className="btn" disabled={busy || (training.session?.tries||0)>=3} onClick={beginSkill}>{busy?"Подождите…":"Начать тренировку навыка"}</button>

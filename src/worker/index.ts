@@ -20,7 +20,7 @@ const QUESTS: [string, string, number][] = [
 ];
 
 async function ensureSchema(db: D1Database, admins: string): Promise<void> {
-const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=4").first<any>().catch(() => null);
+const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=5").first<any>().catch(() => null);
 if (ready) return;
 const previous = await db.prepare("SELECT version FROM app_schema_meta WHERE version=1 AND NOT EXISTS (SELECT 1 FROM app_schema_meta WHERE version=2)").first<any>().catch(() => null);
 if (previous) {
@@ -31,6 +31,16 @@ if (previous) {
   await db.prepare("CREATE TABLE IF NOT EXISTS journalism_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL, username TEXT NOT NULL, fighter_id INTEGER NOT NULL, text TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_journal_comments_post ON journalism_comments(post_id,id)").run();
   await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (2)").run();
+  return;
+}
+const previousV4 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=4").first<any>().catch(() => null);
+if (previousV4) {
+  await db.prepare("CREATE TABLE IF NOT EXISTS camp_ai_templates (id INTEGER PRIMARY KEY CHECK(id=1), template TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT DEFAULT (datetime('now')))").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS camp_ai_reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, fighter_id INTEGER NOT NULL, bout_id INTEGER NOT NULL, username TEXT NOT NULL, tactic TEXT NOT NULL, plan TEXT NOT NULL, result TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')), UNIQUE(fighter_id,bout_id))").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS holiday_event (id INTEGER PRIMARY KEY CHECK(id=1), starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS holiday_progress (username TEXT PRIMARY KEY, points INTEGER NOT NULL DEFAULT 0, claimed TEXT NOT NULL DEFAULT '[]', updated_at TEXT DEFAULT (datetime('now')))").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS daily_task_progress (username TEXT NOT NULL, day TEXT NOT NULL, task TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 0, claimed INTEGER NOT NULL DEFAULT 0, updated_at TEXT DEFAULT (datetime('now')), PRIMARY KEY(username,day,task))").run();
+  await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (5)").run();
   return;
 }
 const previousV3 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=3").first<any>().catch(() => null);
@@ -801,6 +811,34 @@ export default {
           need(admin);
           await db.batch([db.prepare("UPDATE fighters SET bmf_champion=0"),db.prepare("UPDATE fighters SET bmf_champion=1 WHERE id=?").bind(Number(body.fighter_id))]);
           return json({ok:true});
+        }
+        case "/api/camp/template": {
+          need(admin);
+          const template=String(body.template||"").trim();
+          if(!template || template.length>12000) return bad("Шаблон должен содержать от 1 до 12000 символов");
+          await db.prepare("INSERT INTO camp_ai_templates(id,template,updated_by,updated_at) VALUES(1,?,?,datetime('now')) ON CONFLICT(id) DO UPDATE SET template=excluded.template,updated_by=excluded.updated_by,updated_at=datetime('now')").bind(template,me.username).run();
+          return json({ok:true});
+        }
+        case "/api/camp/ai-submit": {
+          const f=await myFighter(env,me.username);
+          const bout=await db.prepare("SELECT id,importance,a_id,b_id FROM bouts WHERE page=0 AND cancelled=0 AND winner_id IS NULL AND method IS NULL AND (a_id=? OR b_id=?) ORDER BY id DESC LIMIT 1").bind(f.id,f.id).first<any>();
+          if(!bout || !["main","co-main","main event","co-main event"].includes(String(bout.importance||"").toLowerCase())) return bad("Проверка доступна участникам главного и соглавного боя");
+          const tactic=String(body.tactic||"").trim(), plan=String(body.plan||"").trim();
+          if(tactic.length<20 || tactic.length>6000 || plan.length<20 || plan.length>6000) return bad("Тактика и план должны содержать от 20 до 6000 символов");
+          const template=await db.prepare("SELECT template FROM camp_ai_templates WHERE id=1").first<any>();
+          if(!template?.template) return bad("Администратор ещё не внёс шаблон проверки");
+          const prompt="Ты проверяешь только вымышленную игровую заявку. Не давай реальных советов по снижению веса, обезвоживанию, голоданию, сауне, тренировкам или медицинским действиям. Оцени соответствие шаблону и внутреннюю логику текста. Верни только JSON с полями score (0-100), weight_cut (строка), condition (строка), recovery (строка), notes (строка).\nШАБЛОН:\n"+template.template+"\nТАКТИКА:\n"+tactic+"\nПЛАН:\n"+plan;
+          const response:any=await env.AI.run("@cf/meta/llama-3.1-8b-instruct",{messages:[{role:"system",content:"Проверяй игровые тексты. Не создавай инструкции для реальной весогонки."},{role:"user",content:prompt}],max_tokens:700});
+          const raw=String(response?.response||response?.result?.response||"");
+          let review:any;
+          try { const match=raw.match(/\{[\s\S]*\}/); if(!match) throw new Error(); review=JSON.parse(match[0]); } catch { return bad("ИИ вернул некорректный отчёт. Повтори отправку.",502); }
+          review.score=Math.max(0,Math.min(100,Math.round(Number(review.score)||0)));
+          for(const key of ["weight_cut","condition","recovery","notes"]) review[key]=String(review[key]||"").slice(0,1200);
+          await db.prepare("INSERT INTO camp_ai_reviews(fighter_id,bout_id,username,tactic,plan,result) VALUES(?,?,?,?,?,?) ON CONFLICT(fighter_id,bout_id) DO UPDATE SET tactic=excluded.tactic,plan=excluded.plan,result=excluded.result,created_at=datetime('now')").bind(f.id,bout.id,me.username,tactic,plan,JSON.stringify(review)).run();
+          const admins=(await db.prepare("SELECT tg_id FROM users WHERE username IN (SELECT username FROM admin_roles WHERE role IN ('owner','chief_admin','admin'))").all()).results;
+          const report="Проверка весогонки: "+f.name+" (@"+me.username+")\nБаллы: "+review.score+"/100\nВесогонка: "+review.weight_cut+"\nСостояние: "+review.condition+"\nВосстановление: "+review.recovery+"\nКомментарий: "+review.notes;
+          for(const a of admins as any[]) if(a.tg_id) await tg(env,"sendMessage",{chat_id:a.tg_id,text:report});
+          return json({ok:true,review});
         }
         case "/api/camp/draft": {
           const f=await myFighter(env,me.username);

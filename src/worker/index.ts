@@ -170,7 +170,7 @@ export default {
         if (!headers.has("Content-Type")) headers.set("Content-Type", metadata.type || "audio/mpeg");
         const range = req.headers.get("Range");
         if (range) {
-          const match = /^bytes=(\\d*)-(\\d*)$/.exec(range);
+          const match = /^bytes=(\d*)-(\d*)$/.exec(range);
           if (!match) return new Response(null, { status: 416, headers: { "Content-Range": "bytes */" + object.size } });
           let start = match[1] ? Number(match[1]) : Math.max(0, object.size - Number(match[2] || 0));
           let end = match[1] ? (match[2] ? Number(match[2]) : object.size - 1) : object.size - 1;

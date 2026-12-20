@@ -20,7 +20,7 @@ const QUESTS: [string, string, number][] = [
 ];
 
 async function ensureSchema(db: D1Database, admins: string): Promise<void> {
-const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=7").first<any>().catch(() => null);
+const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=8").first<any>().catch(() => null);
 if (ready) return;
 const previous = await db.prepare("SELECT version FROM app_schema_meta WHERE version=1 AND NOT EXISTS (SELECT 1 FROM app_schema_meta WHERE version=2)").first<any>().catch(() => null);
 if (previous) {
@@ -33,7 +33,7 @@ if (previous) {
   await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (2)").run();
   return;
 }
-const previousV6 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=6").first<any>().catch(() => null);
+const previousV6 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=6 AND NOT EXISTS (SELECT 1 FROM app_schema_meta WHERE version=7)").first<any>().catch(() => null);
 if (previousV6) {
   await db.prepare("CREATE TABLE IF NOT EXISTS holiday_reward_inventory (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, reward TEXT NOT NULL, amount INTEGER NOT NULL DEFAULT 1, used INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS holiday_skill_bonuses (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, skill TEXT NOT NULL, amount INTEGER NOT NULL, scope TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))").run();

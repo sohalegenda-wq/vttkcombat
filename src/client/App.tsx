@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { api, connectWs, money, tgUser } from "./api";
+import { api, connectWs, initData, money, tgUser } from "./api";
 import Fight from "./Fight";
 import { BroadcastsTab, StatisticsTab } from "./Broadcasts";
 import { ClubsTab, JournalismTab } from "./Features";
@@ -117,6 +117,7 @@ export default function App() {
         )}>Выбрать другого</button>
       </div>
       {sheet && <Sheet onClose={() => setSheet(null)}>{sheet}</Sheet>}
+      <MusicPlayer />
     </>
   );
 
@@ -370,6 +371,26 @@ function HolidayTab({st,load}:any) {
 }
 
 
+function MusicPlayer() {
+  const [state,setState]=useState<any>(null);
+  const [playing,setPlaying]=useState(false);
+  const audio=React.useRef<HTMLAudioElement|null>(null);
+  const refresh=()=>api("/music/state").then(setState).catch(()=>setState(null));
+  useEffect(()=>{refresh();const changed=()=>refresh();window.addEventListener("vttk-music-updated",changed);return ()=>window.removeEventListener("vttk-music-updated",changed);},[]);
+  useEffect(()=>{if(audio.current) audio.current.volume=0.35;},[state?.available]);
+  if(!state?.available) return null;
+  const toggle=async()=>{const el=audio.current;if(!el)return;if(el.paused){try{await el.play();}catch{setPlaying(false);}}else el.pause();};
+  return <div className="music-player"><audio ref={audio} src="/api/music/file" preload="none" loop onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onEnded={()=>setPlaying(false)} /><button type="button" className="music-toggle" onClick={toggle} aria-label={playing?"Пауза":"Воспроизвести"}>{playing?"Ⅱ":"▶"}</button><span className="music-name">{state.name||"Музыка VTTK"}</span><input aria-label="Громкость" type="range" min="0" max="1" step="0.05" defaultValue="0.35" onChange={e=>{if(audio.current)audio.current.volume=Number(e.target.value);}} /></div>;
+}
+
+function MusicAdmin() {
+  const [file,setFile]=useState<File|null>(null);const [current,setCurrent]=useState<any>(null);const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");
+  const refresh=()=>api("/music/state").then(setCurrent).catch(()=>setCurrent(null));
+  useEffect(()=>{refresh();},[]);
+  const upload=async()=>{if(!file)return;if(file.size>25*1024*1024){setMessage("Максимальный размер — 25 МБ");return;}setBusy(true);setMessage("");try{const res=await fetch("/api/music/upload",{method:"POST",headers:{"X-Init-Data":initData,"X-Dev-User":localStorage.getItem("devUser")||"","Content-Type":file.type||"audio/mpeg","X-File-Name":encodeURIComponent(file.name)},body:file});const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.error||"Не удалось загрузить музыку");setMessage("Музыка подключена");setFile(null);const input=document.getElementById("vttkMusicFile") as HTMLInputElement|null;if(input)input.value="";await refresh();window.dispatchEvent(new Event("vttk-music-updated"));}catch(e:any){setMessage(e.message||"Ошибка загрузки");}finally{setBusy(false);}};
+  const remove=async()=>{setBusy(true);setMessage("");try{await api("/music/delete",{});await refresh();window.dispatchEvent(new Event("vttk-music-updated"));setMessage("Музыка отключена");}catch(e:any){setMessage(e.message);}finally{setBusy(false);}};
+  return <div className="music-admin"><b>Фоновая музыка</b><p className="mut">{current?.available?"Сейчас: "+current.name:"Музыка не загружена"}</p><input id="vttkMusicFile" type="file" accept="audio/mpeg,audio/mp4,audio/aac,audio/wav,.mp3,.m4a,.aac,.wav" onChange={e=>setFile(e.target.files?.[0]||null)} /><button className="btn sec" disabled={!file||busy} onClick={upload}>{busy?"Загрузка…":"Загрузить музыку"}</button>{current?.available&&<button className="btn gray" disabled={busy} onClick={remove}>Отключить музыку</button>}{message&&<p className="mut">{message}</p>}</div>;
+}
 const Header = ({ st, my }: any) => (
   <header><div className="in">
     <div className="logo">VTTK <i>KOMBAT</i></div>
@@ -808,6 +829,7 @@ function MoreTab({ st, call, setSheet }: any) {
         <div><b>{injured.length}</b><span>В лазарете</span></div>
       </div>
       <p className="mut">Управление ростером, турнирами, бойцами и состоянием лиги.</p>
+      <MusicAdmin />
       <button className="btn sec" onClick={() => setSheet(<RoleManager st={st} call={call} />)}>Управление ролями</button>
       <button className={st.maintenance ? "btn" : "btn sec"} onClick={() => setSheet(
         <><h3>{st.maintenance ? "Отключить технические работы?" : "Включить технические работы?"}</h3><p className="mut">{st.maintenance ? "Доступ к Mini App снова откроется всем пользователям." : "Для всех пользователей, кроме администраторов, Mini App будет закрыт."}</p><div className="row"><button className="btn" onClick={() => call("/admin/maintenance",{enabled:!st.maintenance})}>{st.maintenance ? "Открыть приложение" : "Включить режим"}</button><button className="btn gray" onClick={() => setSheet(null)}>Отмена</button></div></>

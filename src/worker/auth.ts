@@ -4,6 +4,7 @@ export interface Env {
   ASSETS: Fetcher;
   ADMINS: string;
   AI: Ai;
+  MUSIC: R2Bucket;
   BOT_TOKEN: string;
   ALLOW_DEV?: string;
 }

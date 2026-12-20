@@ -677,129 +677,74 @@ function CardTab({ st, call, setSheet, byId }: any) {
 
 
 function WeightCampTab({st,my,load}:any) {
-  const sections:any = {
-    training:{title:"Тренировка",choices:["Ходьба: игровая активность","Сауна: условный этап симуляции","Спортзал: кардио-симуляция"],grades:["excellent","average","poor"]},
-    nutrition:{title:"Питание",choices:["Сбалансированный рацион","Энергетический рацион","Рацион восстановления"],grades:["excellent","average","average"]},
-    recovery:{title:"Восстановительные процедуры",choices:["Да, пройти процедуру","Нет, пропустить"],grades:["excellent","average"]},
-    rest:{title:"Отдых",choices:["6 часов (игровая оценка)","11 часов (игровая оценка)","24 часа (игровая оценка)"],grades:["excellent","average","poor"]}
-  };
-  const initialProgress=(()=>{try{return st.campPlan?.progress?JSON.parse(st.campPlan.progress):{stage:0,results:[]};}catch{return {stage:0,results:[]};}})();
-  const [order,setOrder]=useState<any[]>(()=>{
-    try {
-      const p=st.campPlan;
-      return p && (!st.myBout || p.bout_id===st.myBout.id) && p.status==="draft" ? JSON.parse(p.plan) : [];
-    } catch { return []; }
-  });
-  const [stage,setStage]=useState(Number(initialProgress.stage)||0);
-  const [choice,setChoice]=useState("");
-  const [results,setResults]=useState<any[]>(initialProgress.results||[]);
-  const [running,setRunning]=useState(st.campPlan?.status==="in_progress");
+  const [template,setTemplate]=useState(st.campAiTemplate?.template||"");
+  const [tactic,setTactic]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [busyKey,setBusyKey]=useState("");
   const [message,setMessage]=useState("");
-  const [secondsLeft,setSecondsLeft]=useState(90);
-  const [aiTactic,setAiTactic]=useState("");
-  const [aiPlan,setAiPlan]=useState("");
-  const [aiTemplate,setAiTemplate]=useState(st.campAiTemplate?.template||"");
-  const [aiBusy,setAiBusy]=useState(false);
-  const keys=["training","nutrition","recovery","rest"];
-  const persistDraft=async(next:any[])=>{
-    try { await api("/camp/draft",{plan:next}); load(); }
-    catch(e:any){setMessage("Не удалось сохранить шаг: "+e.message);}
-  };
-  const chooseSection=(key:string)=>{
-    const next=[...order,{section:key,choice:""}];
-    setOrder(next);setChoice("");persistDraft(next);
-  };
-  const chooseOption=(value:string)=>{
-    const next=order.map((x:any,i:number)=>i===order.length-1?{...x,choice:value}:x);
-    setOrder(next);setChoice(value);persistDraft(next);
-  };
-  const savePlan=async()=>{
-    try { await api("/camp/plan",{plan:order}); setMessage("План готов. Все четыре раздела сохранены."); load(); }
-    catch(e:any){setMessage(e.message);}
-  };
-  const begin=async()=>{
+  const [result,setResult]=useState<any>(null);
+  const selected=new Set((st.campAiSelections||[]).map((x:any)=>String(x.bout_id)+":"+String(x.fighter_id)));
+  const activeBouts=(st.bouts||[]).filter((b:any)=>b.page===0&&!b.cancelled&&!b.winner_id&&!b.method&&["main","co-main","main event","co-main event"].includes(String(b.importance||"").toLowerCase()));
+  const fighter=(id:number)=>(st.fighters||[]).find((x:any)=>Number(x.id)===Number(id));
+  const toggle=async(boutId:number,fighterId:number,enabled:boolean)=>{
+    const key=boutId+":"+fighterId;
+    setBusyKey(key);
     try {
-      await api("/camp/start-run",{});
-      setRunning(true);setStage(0);setResults([]);setSecondsLeft(90);setMessage("Игровой лагерь начат.");load();
-    } catch(e:any){setMessage(e.message);}
+      await api("/camp/select",{bout_id:boutId,fighter_id:fighterId,selected:enabled});
+      setMessage(enabled?"Боец выбран для весогонки":"Участник снят с весогонки");
+      await load();
+    } catch(e:any) { setMessage(e.message); }
+    finally { setBusyKey(""); }
   };
-  const completeStep=async()=>{
-    const activePlan=order.length ? order : JSON.parse(st.campPlan.plan);
-    const item=activePlan[stage], cfg=sections[item.section];
-    const grade=item.section==="recovery" && item.choice.startsWith("Нет") ? "average" : cfg.grades[Math.floor(Math.random()*cfg.grades.length)];
-    const next=[...results,{section:item.section,grade}];
-    setResults(next);
-    setMessage(cfg.title+": "+(grade==="excellent"?"Отлично":grade==="average"?"Средне":"Плохо"));
-    if(stage===3){
-      try { const r=await api("/camp/finish",{results:next}); setMessage("Весогонка завершена: "+(r.outcome==="excellent"?"отличная":r.outcome==="average"?"средняя":"плохая")); setRunning(false); load(); }
-      catch(e:any){setMessage(e.message);setRunning(false);}
-    } else {
-      const nextStage=stage+1;
-      try { await api("/camp/progress",{stage:nextStage,results:next}); }
-      catch(e:any){setMessage("Не удалось сохранить этап: "+e.message);return;}
-      const nextItem=activePlan[nextStage];
-      if(nextItem?.section==="training" && nextItem.choice.includes("Спортзал")) setSecondsLeft(90);
-      setStage(nextStage);load();
-    }
+  const submit=async()=>{
+    if(tactic.trim().length<20){setMessage("Тактика должна содержать минимум 20 символов.");return;}
+    setBusy(true);setMessage("ИИ готовит симуляцию боя…");setResult(null);
+    try {
+      const r:any=await api("/camp/ai-submit",{tactic});
+      setResult(r.simulation);
+      setMessage("Симуляция готова. Отправлено администраторам в Telegram: "+r.sent_to_admins);
+    } catch(e:any) { setMessage("Ошибка: "+(e?.message||"не удалось запустить симуляцию")); }
+    finally { setBusy(false); }
   };
-  const saved=st.campPlan && (!st.myBout || st.campPlan.bout_id===st.myBout.id) ? st.campPlan : null;
-  const savedResult=saved?.result ? JSON.parse(saved.result) : null;
-  const activePlan=order.length ? order : saved?.plan ? JSON.parse(saved.plan) : [];
-  const currentStep=activePlan[stage];
-  const gymSimulation=running && currentStep?.section==="training" && currentStep.choice.includes("Спортзал");
-  useEffect(()=>{
-    if(!gymSimulation || secondsLeft<=0) return;
-    const timer=setTimeout(()=>setSecondsLeft(s=>s-1),1000);
-    return ()=>clearTimeout(timer);
-  },[gymSimulation,secondsLeft]);
-  const myWeighin=st.myBout ? (st.myBout.a_id===my?.id?st.myBout.weighin_a:st.myBout.weighin_b) : null;
-  if(!my) return <div className="card"><h3>Весогонка</h3><p className="mut">Сначала выбери бойца.</p></div>;
-  if(!st.myBout && saved?.status!=="completed") return <div className="card"><h3>Весогонка</h3><p className="mut">Раздел откроется после назначения боя.</p></div>;
-  if(st.myBout && myWeighin==="admin_approved" && !saved) return <div className="card"><h3>Весогонка</h3><p className="ok">Администратор подтвердил допуск к бою.</p></div>;
   return <div className="card">
     <h3>Весогонка</h3>
-    {st.admin&&<div style={{margin:"12px 0",padding:12,border:"1px solid var(--line)",borderRadius:12}}>
-      <b>Шаблон проверки Workers AI</b>
-      <textarea value={aiTemplate} onChange={e=>setAiTemplate(e.target.value)} rows={5} maxLength={12000} placeholder="Критерии оценки тактики и игрового плана"/>
-      <div className="row"><button className="btn sec" onClick={()=>api("/camp/template",{template:aiTemplate}).then(()=>setMessage("Шаблон сохранён")).catch((e:any)=>setMessage(e.message))}>Внести шаблон</button><button className="btn gray" onClick={()=>api("/camp/template/delete",{}).then(()=>{setAiTemplate("");setMessage("Шаблон удалён");}).catch((e:any)=>setMessage(e.message))}>Удалить шаблон</button></div>
-    </div>}
-    <div style={{margin:"12px 0",padding:12,border:"1px solid var(--line)",borderRadius:12}}>
-      <b>Проверка тактики и плана</b>
-      <p className="mut">Доступно участникам главного и соглавного боя. Оценка относится только к игровой симуляции.</p>
-      <label>Тактика</label>
-      <textarea value={aiTactic} onChange={e=>setAiTactic(e.target.value)} rows={4} maxLength={6000}/>
-      <label>План весогонки</label>
-      <textarea value={aiPlan} onChange={e=>setAiPlan(e.target.value)} rows={4} maxLength={6000}/>
-      <button className="btn" disabled={aiBusy} onClick={async()=>{if(aiTactic.trim().length<20||aiPlan.trim().length<20){setMessage("Заполни оба поля: минимум 20 символов в каждом.");return;}setAiBusy(true);setMessage("ИИ проверяет материалы…");try{const r:any=await api("/camp/ai-submit",{tactic:aiTactic,plan:aiPlan});setMessage("Проверка: "+r.review.score+"/100. Весогонка: "+r.review.weight_cut+" Состояние: "+r.review.condition+" Восстановление: "+r.review.recovery);}catch(e:any){setMessage("Ошибка ИИ: "+(e?.message||"не удалось отправить запрос"));}finally{setAiBusy(false);}}}>{aiBusy?"ИИ проверяет…":"Отправить на проверку"}</button>
-    </div>
-    <p className="mut">Игровая симуляция подготовки. Выборы не являются рекомендациями по реальному снижению веса.</p>
-    {saved?.status==="completed" ? <>
-      <h4>Итог весогонки</h4>
-      <p className={savedResult?.outcome==="excellent"?"ok":savedResult?.outcome==="poor"?"bd":"mut"}>{savedResult?.outcome==="excellent"?"Отличная весогонка":savedResult?.outcome==="average"?"Средняя весогонка":"Плохая весогонка"}</p>
-      <p className="mut">Отлично: {savedResult?.counts?.excellent||0} · Средне: {savedResult?.counts?.average||0} · Плохо: {savedResult?.counts?.poor||0}</p>
-      {savedResult?.outcome==="poor" && st.myBout && (st.myBout.a_id===my.id?st.myBout.weighin_a:st.myBout.weighin_b)!=="poor_ready" && (st.myBout.a_id===my.id?st.myBout.weighin_a:st.myBout.weighin_b)!=="admin_approved" && <><p className="bd">Ты уверен, что хочешь выйти на бой?</p><div className="row"><button className="btn" onClick={()=>api("/camp/ready",{ready:true}).then(()=>{setMessage("Ты подтвердил готовность к бою.");load();}).catch((e:any)=>setMessage(e.message))}>Да, готов</button><button className="btn gray" onClick={()=>api("/camp/ready",{ready:false}).then(()=>{setMessage("Администратор уведомлён. Бой отменён.");load();}).catch((e:any)=>setMessage(e.message))}>Нет, не готов</button></div></>}
-      {savedResult?.outcome==="poor" && st.myBout && (st.myBout.a_id===my.id?st.myBout.weighin_a:st.myBout.weighin_b)==="poor_ready" && <p className="ok">Ты подтвердил готовность к бою.</p>}
-      {savedResult?.outcome==="poor" && st.myBout && (st.myBout.a_id===my.id?st.myBout.weighin_a:st.myBout.weighin_b)==="admin_approved" && <p className="ok">Администратор подтвердил допуск.</p>}
-    </> : (!saved || saved.status==="draft") ? <>
-      <p className="mut">Составь порядок лагеря. Выбери раздел, затем его игровой вариант. После четырёх разделов план можно запустить.</p>
-      {order.length<4 && <>
-        <b>Шаг {order.length+1}. С чего начнёшь лагерь?</b>
-        {(order.length===0 || order[order.length-1].choice!=="") && <div className="row">{keys.filter(k=>!order.some((x:any)=>x.section===k)).map(k=><button className="btn sec" key={k} onClick={()=>chooseSection(k)}>{sections[k].title}</button>)}</div>}
-        {order.length>0 && <div className="mut">Порядок: {order.map((x:any)=>sections[x.section].title).join(" → ")}</div>}
-        {order.length>0 && order[order.length-1].choice==="" && <><h4>{sections[order[order.length-1].section].title}: выбери вариант</h4>{sections[order[order.length-1].section].choices.map((x:string)=><button className="btn sec" key={x} onClick={()=>chooseOption(x)}>{x}</button>)}</>}
-      </>}
-      {order.length===4 && order.every((x:any)=>x.choice) && <><h4>Твой план</h4>{order.map((x:any,i:number)=><p className="mut" key={i}>{i+1}. {sections[x.section].title}: {x.choice}</p>)}<button className="btn" onClick={savePlan}>Сохранить план</button></>}
-    </> : <>
-      <h4>План готов</h4>
-      {JSON.parse(saved.plan).map((x:any,i:number)=><p className="mut" key={i}>{i+1}. {sections[x.section]?.title}: {x.choice}</p>)}
-      {!running ? <button className="btn" onClick={begin}>Начать лагерь</button> : <>
-        <p className="mut">Этап {stage+1}/4 · {sections[(order.length ? order : JSON.parse(saved.plan))[stage].section].title}</p>
-        {gymSimulation && <p className="mut">Кардио-симуляция: 1:30 · Осталось {Math.floor(secondsLeft/60)}:{String(secondsLeft%60).padStart(2,"0")}</p>}
-        <button className="btn" disabled={gymSimulation && secondsLeft>0} onClick={completeStep}>{gymSimulation && secondsLeft>0?"Ожидайте завершения симуляции":"Завершить игровой этап"}</button>
-      </>}
+    {st.admin&&<>
+      <div style={{margin:"12px 0",padding:12,border:"1px solid var(--line)",borderRadius:12}}>
+        <b>Шаблон симуляции</b>
+        <textarea value={template} onChange={e=>setTemplate(e.target.value)} rows={5} maxLength={12000} placeholder="Критерии оценки тактики и симуляции"/>
+        <div className="row">
+          <button className="btn sec" onClick={()=>api("/camp/template",{template}).then(()=>setMessage("Шаблон сохранён")).catch((e:any)=>setMessage(e.message))}>Внести шаблон</button>
+          <button className="btn gray" onClick={()=>api("/camp/template/delete",{}).then(()=>{setTemplate("");setMessage("Шаблон удалён");}).catch((e:any)=>setMessage(e.message))}>Удалить шаблон</button>
+        </div>
+      </div>
+      <div style={{margin:"12px 0",padding:12,border:"1px solid var(--line)",borderRadius:12}}>
+        <b>Участники весогонки</b>
+        {!activeBouts.length&&<p className="mut">Нет активных главных и соглавных боёв.</p>}
+        {activeBouts.map((b:any)=>{
+          const a=fighter(b.a_id),c=fighter(b.b_id);
+          return <div key={b.id} style={{padding:"10px 0",borderBottom:"1px solid var(--line)"}}>
+            <b>{b.tournament||"Турнир"} · {b.importance}</b>
+            {[a,c].filter(Boolean).map((f:any)=><div className="li" key={f.id}>
+              <img src={f.img}/><div className="g"><b>{f.name}</b><span className="mut">{f.record}</span></div>
+              <button className={selected.has(b.id+":"+f.id)?"btn gray":"btn sec"} style={{width:"auto",margin:0,padding:"8px 12px"}} disabled={busyKey===b.id+":"+f.id} onClick={()=>toggle(b.id,f.id,!selected.has(b.id+":"+f.id))}>{busyKey===b.id+":"+f.id?"…":selected.has(b.id+":"+f.id)?"Снять":"Выбрать"}</button>
+            </div>)}
+          </div>;
+        })}
+      </div>
     </>}
-    {message && <p className="mut">{message}</p>}
-    {saved?.status==="completed" && <p className="ok">Итог лагеря сохранён.</p>}
+    {!my ? <p className="mut">Выбери бойца, чтобы отправить тактику.</p> : st.campAiSelected ? <>
+      <p className="mut">Ты выбран администратором. Отправь тактику, и ИИ автоматически проведёт симуляцию боя.</p>
+      <label>Тактика</label>
+      <textarea value={tactic} onChange={e=>setTactic(e.target.value)} rows={6} maxLength={6000} placeholder="Опиши тактику бойца"/>
+      <button className="btn" disabled={busy} onClick={submit}>{busy?"Симуляция…":"Отправить тактику и симулировать бой"}</button>
+    </> : <p className="mut">Администратор ещё не выбрал тебя для весогонки.</p>}
+    {result&&<div style={{marginTop:14,padding:12,border:"1px solid var(--line)",borderRadius:12}}>
+      <b>{result.fighter} — {result.opponent}</b>
+      <p className="ok">Победитель: {Number(result.winner_id)===Number(my?.id)?result.fighter:result.opponent} · {result.method}, {result.round} раунд</p>
+      <p className="mut">Оценка тактики: {result.score}/100</p>
+      <p>{result.simulation}</p>
+    </div>}
+    {message&&<p className="mut">{message}</p>}
   </div>;
 }
 

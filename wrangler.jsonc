@@ -24,6 +24,7 @@
     { "tag": "v1", "new_sqlite_classes": ["FightRoom"] }
   ],
   "ai": { "binding": "AI" },
+  "r2_buckets": [{ "binding": "MUSIC", "bucket_name": "fotki" }],
   "vars": {
     "ADMINS": "mebona,raufrauff"
   }

@@ -41,6 +41,13 @@ if (previousV6) {
   await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (7)").run();
   return;
 }
+const previousV7 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=7").first<any>().catch(() => null);
+if (previousV7) {
+  await db.prepare("CREATE TABLE IF NOT EXISTS camp_ai_participants (bout_id INTEGER NOT NULL, fighter_id INTEGER NOT NULL, selected_by TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')), PRIMARY KEY(bout_id,fighter_id))").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_camp_ai_participants_fighter ON camp_ai_participants(fighter_id,bout_id)").run();
+  await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (8)").run();
+  return;
+}
 const previousV5 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=5").first<any>().catch(() => null);
 if (previousV5) {
   try { await db.prepare("ALTER TABLE press_conference_messages ADD COLUMN target_fighter_id INTEGER").run(); } catch {}
@@ -287,6 +294,8 @@ export default {
           const myBout = user?.fighter_id ? await db.prepare("SELECT b.*, CASE WHEN b.a_id=? THEN fb.name ELSE fa.name END AS opponent_name, CASE WHEN b.a_id=? THEN fb.img ELSE fa.img END AS opponent_img FROM bouts b JOIN fighters fa ON fa.id=b.a_id JOIN fighters fb ON fb.id=b.b_id WHERE b.page=0 AND b.cancelled=0 AND b.winner_id IS NULL AND b.method IS NULL AND (b.a_id=? OR b.b_id=?) ORDER BY b.id DESC LIMIT 1").bind(user.fighter_id,user.fighter_id,user.fighter_id,user.fighter_id).first() : null;
           const campPlan = user?.fighter_id ? await db.prepare("SELECT * FROM fighter_camp_plans WHERE fighter_id=?").bind(user.fighter_id).first() : null;
           const campAiTemplate = admin ? await db.prepare("SELECT template FROM camp_ai_templates WHERE id=1").first<any>() : null;
+          const campAiSelected = user?.fighter_id ? !!(await db.prepare("SELECT 1 FROM camp_ai_participants p JOIN bouts b ON b.id=p.bout_id WHERE p.fighter_id=? AND b.page=0 AND b.cancelled=0 AND b.winner_id IS NULL AND b.method IS NULL AND lower(b.importance) IN ('main','co-main','main event','co-main event') LIMIT 1").bind(user.fighter_id).first()) : false;
+          const campAiSelections = admin ? (await db.prepare("SELECT bout_id,fighter_id FROM camp_ai_participants").all()).results : [];
           const adminCategoryRequests = admin ? (await db.prepare("SELECT r.*,f.name,f.owner FROM category_requests r JOIN fighters f ON f.id=r.fighter_id WHERE r.status='pending' ORDER BY r.id DESC").all()).results : [];
           const adminTakeRequests = admin ? (await db.prepare("SELECT * FROM fighter_take_requests WHERE status='pending' ORDER BY id DESC").all()).results : [];
           const notificationCount = admin ? Number((await db.prepare("SELECT COUNT(*) AS n FROM notifications").first<any>())?.n || 0) : 0;
@@ -305,7 +314,7 @@ export default {
           const broadcastRounds=(await db.prepare("SELECT * FROM broadcast_rounds ORDER BY broadcast_id,round_number").all()).results;
           const broadcastEvents=(await db.prepare("SELECT * FROM broadcast_events ORDER BY id").all()).results;
           const broadcastStats=(await db.prepare("SELECT s.*,f.name,f.img FROM broadcast_stats s JOIN fighters f ON f.id=s.fighter_id ORDER BY s.broadcast_id DESC,s.fighter_id").all()).results;
-          return json({ me: me.username, admin, role, maintenance, user, fighters, bouts, p4p, settings, online, bonus, camp, categories, myBout, campPlan, campAiTemplate, adminCategoryRequests, adminTakeRequests, notificationCount, broadcasts, broadcastRounds, broadcastEvents, broadcastStats, predictionSettings, myPredictions, predictionScores, myPredictionScore,
+          return json({ me: me.username, admin, role, maintenance, user, fighters, bouts, p4p, settings, online, bonus, camp, categories, myBout, campPlan, campAiTemplate, campAiSelected, campAiSelections, adminCategoryRequests, adminTakeRequests, notificationCount, broadcasts, broadcastRounds, broadcastEvents, broadcastStats, predictionSettings, myPredictions, predictionScores, myPredictionScore,
             quests: await questState(env, me.username) });
         }
 
@@ -931,50 +940,65 @@ export default {
           await db.prepare("INSERT INTO camp_ai_templates(id,template,updated_by,updated_at) VALUES(1,?,?,datetime('now')) ON CONFLICT(id) DO UPDATE SET template=excluded.template,updated_by=excluded.updated_by,updated_at=datetime('now')").bind(template,me.username).run();
           return json({ok:true});
         }
+        case "/api/camp/select": {
+          need(admin);
+          const boutId=Number(body.bout_id), fighterId=Number(body.fighter_id), selected=body.selected===true;
+          const bout=await db.prepare("SELECT id,a_id,b_id,importance FROM bouts WHERE id=? AND page=0 AND cancelled=0 AND winner_id IS NULL AND method IS NULL").bind(boutId).first<any>();
+          if(!bout || !["main","co-main","main event","co-main event"].includes(String(bout.importance||"").toLowerCase())) return bad("Выбрать можно только участников главного или соглавного боя");
+          if(fighterId!==Number(bout.a_id) && fighterId!==Number(bout.b_id)) return bad("Боец не участвует в этом бою");
+          if(selected) await db.prepare("INSERT OR IGNORE INTO camp_ai_participants(bout_id,fighter_id,selected_by) VALUES(?,?,?)").bind(boutId,fighterId,me.username).run();
+          else await db.prepare("DELETE FROM camp_ai_participants WHERE bout_id=? AND fighter_id=?").bind(boutId,fighterId).run();
+          return json({ok:true,selected});
+        }
         case "/api/camp/ai-submit": {
           const f=await myFighter(env,me.username);
           const bout=await db.prepare("SELECT id,importance,a_id,b_id FROM bouts WHERE page=0 AND cancelled=0 AND winner_id IS NULL AND method IS NULL AND (a_id=? OR b_id=?) ORDER BY id DESC LIMIT 1").bind(f.id,f.id).first<any>();
           if(!bout || !["main","co-main","main event","co-main event"].includes(String(bout.importance||"").toLowerCase())) return bad("Проверка доступна участникам главного и соглавного боя");
-          const tactic=String(body.tactic||"").trim(), plan=String(body.plan||"").trim();
-          if(tactic.length<20 || tactic.length>6000 || plan.length<20 || plan.length>6000) return bad("Тактика и план должны содержать от 20 до 6000 символов");
+          const selected=await db.prepare("SELECT 1 FROM camp_ai_participants WHERE bout_id=? AND fighter_id=?").bind(bout.id,f.id).first();
+          if(!selected) return bad("Администратор ещё не выбрал тебя для весогонки");
+          const tactic=String(body.tactic||"").trim();
+          if(tactic.length<20 || tactic.length>6000) return bad("Тактика должна содержать от 20 до 6000 символов");
+          const opponentId=Number(bout.a_id)===Number(f.id)?Number(bout.b_id):Number(bout.a_id);
+          const opponent=await db.prepare("SELECT id,name,record,strike,defence,grap,stam,champion,div FROM fighters WHERE id=?").bind(opponentId).first<any>();
+          if(!opponent) return bad("Не удалось найти соперника");
           const template=await db.prepare("SELECT template FROM camp_ai_templates WHERE id=1").first<any>();
-          if(!template?.template) return bad("Администратор ещё не внёс шаблон проверки");
-          const prompt="Ты проверяешь только вымышленную игровую заявку. Не давай реальных советов по снижению веса, обезвоживанию, голоданию, сауне, тренировкам или медицинским действиям. Оцени соответствие шаблону и внутреннюю логику текста. Верни только JSON с полями score (0-100), weight_cut (строка), condition (строка), recovery (строка), notes (строка).\nШАБЛОН:\n"+template.template+"\nТАКТИКА:\n"+tactic+"\nПЛАН:\n"+plan;
+          if(!template?.template) return bad("Администратор ещё не внёс шаблон симуляции");
+          const prompt="Сымитируй вымышленный бой VTTK KOMBAT по данным ниже. Это только спортивная игровая симуляция. Не давай реальных инструкций по снижению веса, обезвоживанию, голоданию, сауне или медицинским действиям. Учитывай навыки обоих бойцов и тактику отправителя. Верни только JSON: score (0-100 оценка тактики), weight_cut (краткая игровая оценка готовности), condition (состояние бойца в симуляции), recovery (оценка восстановления в рамках игры), winner_id (только один из указанных ID), method (KO/TKO/SUB/DEC), round (1-5), simulation (связный текст симуляции боя с ключевыми эпизодами). Не выдумывай третьих участников.\nШАБЛОН КРИТЕРИЕВ:\n"+template.template+"\nБОЙ: "+f.name+" (ID "+f.id+", рекорд "+f.record+", удар "+f.strike+", защита "+f.defence+", борьба "+f.grap+", выносливость "+f.stam+") против "+opponent.name+" (ID "+opponent.id+", рекорд "+opponent.record+", удар "+opponent.strike+", защита "+opponent.defence+", борьба "+opponent.grap+", выносливость "+opponent.stam+").\nТАКТИКА "+f.name+":\n"+tactic;
           let response:any;
           try {
             response=await env.AI.run("@cf/meta/llama-3.1-8b-instruct",{
-              messages:[{role:"system",content:"Проверяй игровые тексты. Не создавай инструкции для реальной весогонки. Верни только JSON."},{role:"user",content:prompt}],
-              response_format:{type:"json_object"},
-              temperature:0.2,
-              max_tokens:700
+              messages:[{role:"system",content:"Ты симулятор вымышленных спортивных боёв. Возвращай только корректный JSON. Не давай реальных советов по весогонке."},{role:"user",content:prompt}],
+              response_format:{type:"json_object"},temperature:0.35,max_tokens:1200
             });
-          } catch (error) {
-            console.error("Workers AI inference failed",error);
-            return bad("Сервис ИИ временно не ответил. Повтори отправку позже.",502);
+          } catch(error) {
+            console.error("Fight simulation AI failed",error);
+            return bad("ИИ временно не ответил. Повтори отправку позже.",502);
           }
-          const content=response?.choices?.[0]?.message?.content;
-          const payload=response?.response ?? response?.result?.response ?? content ?? response?.result?.choices?.[0]?.message?.content;
-          let review:any;
+          const payload=response?.response ?? response?.result?.response ?? response?.choices?.[0]?.message?.content ?? response?.result?.choices?.[0]?.message?.content;
+          let simulation:any;
           try {
-            if(payload && typeof payload==="object") review=payload;
+            if(payload && typeof payload==="object") simulation=payload;
             else {
-              const raw=String(payload||"");
-              const match=raw.match(/\\{[\\s\\S]*\\}/);
+              const match=String(payload||"").match(/\{[\s\S]*\}/);
               if(!match) throw new Error("empty model response");
-              review=JSON.parse(match[0]);
+              simulation=JSON.parse(match[0]);
             }
-            if(!review || typeof review!=="object") throw new Error("invalid model payload");
-          } catch (error) {
-            console.error("Workers AI returned invalid review",error);
-            return bad("ИИ вернул некорректный отчёт. Повтори отправку.",502);
+          } catch(error) {
+            console.error("Invalid fight simulation payload",error);
+            return bad("ИИ вернул некорректную симуляцию. Повтори отправку.",502);
           }
-          review.score=Math.max(0,Math.min(100,Math.round(Number(review.score)||0)));
-          for(const key of ["weight_cut","condition","recovery","notes"]) review[key]=String(review[key]||"").slice(0,1200);
-          await db.prepare("INSERT INTO camp_ai_reviews(fighter_id,bout_id,username,tactic,plan,result) VALUES(?,?,?,?,?,?) ON CONFLICT(fighter_id,bout_id) DO UPDATE SET tactic=excluded.tactic,plan=excluded.plan,result=excluded.result,created_at=datetime('now')").bind(f.id,bout.id,me.username,tactic,plan,JSON.stringify(review)).run();
-          const admins=(await db.prepare("SELECT tg_id FROM users WHERE username IN (SELECT username FROM admin_roles WHERE role IN ('owner','chief_admin','admin'))").all()).results;
-          const report="Проверка весогонки: "+f.name+" (@"+me.username+")\nБаллы: "+review.score+"/100\nВесогонка: "+review.weight_cut+"\nСостояние: "+review.condition+"\nВосстановление: "+review.recovery+"\nКомментарий: "+review.notes;
-          for(const a of admins as any[]) if(a.tg_id) await tg(env,"sendMessage",{chat_id:a.tg_id,text:report});
-          return json({ok:true,review});
+          simulation.score=Math.max(0,Math.min(100,Math.round(Number(simulation.score)||0)));
+          simulation.winner_id=[Number(f.id),opponentId].includes(Number(simulation.winner_id))?Number(simulation.winner_id):(Number(f.strike)+Number(f.defence)+Number(f.grap)+Number(f.stam)>=Number(opponent.strike)+Number(opponent.defence)+Number(opponent.grap)+Number(opponent.stam)?Number(f.id):opponentId);
+          simulation.method=["KO","TKO","SUB","DEC"].includes(String(simulation.method).toUpperCase())?String(simulation.method).toUpperCase():"DEC";
+          simulation.round=Math.max(1,Math.min(5,Math.round(Number(simulation.round)||3)));
+          for(const key of ["weight_cut","condition","recovery","simulation"]) simulation[key]=String(simulation[key]||"").slice(0,key==="simulation"?2500:700);
+          const winner=simulation.winner_id===Number(f.id)?f:opponent;
+          const report={...simulation,fighter:f.name,opponent:opponent.name};
+          await db.prepare("INSERT INTO camp_ai_reviews(fighter_id,bout_id,username,tactic,plan,result) VALUES(?,?,?,?,?,?) ON CONFLICT(fighter_id,bout_id) DO UPDATE SET tactic=excluded.tactic,plan='',result=excluded.result,created_at=datetime('now')").bind(f.id,bout.id,me.username,tactic,"",JSON.stringify(report)).run();
+          const admins=(await db.prepare("SELECT tg_id FROM users WHERE username IN (SELECT username FROM admin_roles WHERE role IN ('owner','chief_admin','admin')) AND tg_id IS NOT NULL").all()).results as any[];
+          const textReport="VTTK KOMBAT · ГОТОВАЯ СИМУЛЯЦИЯ\n"+f.name+" — "+opponent.name+"\n\nПобедитель: "+winner.name+"\nМетод: "+simulation.method+" · Раунд: "+simulation.round+"\nОценка тактики: "+simulation.score+"/100\nВесогонка: "+simulation.weight_cut+"\nСостояние: "+simulation.condition+"\nВосстановление: "+simulation.recovery+"\n\nХОД БОЯ\n"+simulation.simulation+"\n\nОтправил: @"+me.username;
+          for(const a of admins) await tg(env,"sendMessage",{chat_id:a.tg_id,text:textReport.slice(0,4000)});
+          return json({ok:true,simulation:report,sent_to_admins:admins.length});
         }
         case "/api/camp/draft": {
           const f=await myFighter(env,me.username);

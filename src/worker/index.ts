@@ -156,6 +156,68 @@ export default {
 
     const me = await getUser(req, env);
     if (!me) return bad("Юзернейм недостоверный", 401);
+
+    if (path.startsWith("/api/music/")) {
+      try {
+        await ensureSchema(env.DB, env.ADMINS);
+        const roleRow = await env.DB.prepare("SELECT role FROM admin_roles WHERE username=?").bind(me.username).first<any>();
+        const musicAdmin = ["owner","chief_admin","admin"].includes(roleRow?.role || "");
+        const setting = await env.DB.prepare("SELECT value FROM app_runtime_settings WHERE key='music_metadata'").first<any>();
+        const metadata = setting?.value ? JSON.parse(String(setting.value)) : null;
+        if (path === "/api/music/state" && req.method === "GET") return json({ available: !!metadata, name: metadata?.name || "Музыка VTTK" });
+        if (path === "/api/music/file" && req.method === "GET") {
+          if (!metadata?.key) return bad("Музыка ещё не загружена", 404);
+          const object = await env.MUSIC.get(String(metadata.key));
+          if (!object) return bad("Музыкальный файл не найден", 404);
+          const headers = new Headers();
+          object.writeHttpMetadata(headers);
+          headers.set("Accept-Ranges", "bytes");
+          headers.set("Cache-Control", "public, max-age=60");
+          headers.set("ETag", object.httpEtag);
+          if (!headers.has("Content-Type")) headers.set("Content-Type", metadata.type || "audio/mpeg");
+          const range = req.headers.get("Range");
+          if (range) {
+            const match = /^bytes=(\\d*)-(\\d*)$/.exec(range);
+            if (!match) return new Response(null, { status: 416, headers: { "Content-Range": "bytes */" + object.size } });
+            let start = match[1] ? Number(match[1]) : Math.max(0, object.size - Number(match[2] || 0));
+            let end = match[1] ? (match[2] ? Number(match[2]) : object.size - 1) : object.size - 1;
+            if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= object.size || end < start) return new Response(null, { status: 416, headers: { "Content-Range": "bytes */" + object.size } });
+            end = Math.min(end, object.size - 1);
+            const length = end - start + 1;
+            const partial = await env.MUSIC.get(String(metadata.key), { range: { offset: start, length } });
+            if (!partial) return bad("Музыкальный файл не найден", 404);
+            headers.set("Content-Range", "bytes " + start + "-" + end + "/" + object.size);
+            headers.set("Content-Length", String(length));
+            return new Response(partial.body, { status: 206, headers });
+          }
+          headers.set("Content-Length", String(object.size));
+          return new Response(object.body, { headers });
+        }
+        if (path === "/api/music/upload" && req.method === "POST") {
+          if (!musicAdmin) return bad("forbidden", 403);
+          const contentType = (req.headers.get("Content-Type") || "").split(";")[0].toLowerCase();
+          if (!["audio/mpeg","audio/mp4","audio/aac","audio/wav","audio/x-wav"].includes(contentType)) return bad("Поддерживаются MP3, M4A, AAC и WAV");
+          const announced = Number(req.headers.get("Content-Length") || 0);
+          if (announced > 25 * 1024 * 1024) return bad("Файл должен быть меньше 25 МБ");
+          const bytes = await req.arrayBuffer();
+          if (!bytes.byteLength || bytes.byteLength > 25 * 1024 * 1024) return bad("Файл пустой или превышает 25 МБ");
+          const rawName = decodeURIComponent(req.headers.get("X-File-Name") || "music.mp3");
+          const name = rawName.replace(/[\\/\\r\\n]/g, "_").slice(0, 120) || "music.mp3";
+          const key = "vttk/music/current";
+          await env.MUSIC.put(key, bytes, { httpMetadata: { contentType, cacheControl: "public, max-age=60" } });
+          const next = JSON.stringify({ key, name, type: contentType, size: bytes.byteLength });
+          await env.DB.prepare("INSERT INTO app_runtime_settings(key,value,updated_at) VALUES ('music_metadata',?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=datetime('now')").bind(next).run();
+          return json({ ok: true, name, size: bytes.byteLength });
+        }
+        if (path === "/api/music/delete" && req.method === "POST") {
+          if (!musicAdmin) return bad("forbidden", 403);
+          if (metadata?.key) await env.MUSIC.delete(String(metadata.key));
+          await env.DB.prepare("DELETE FROM app_runtime_settings WHERE key='music_metadata'").run();
+          return json({ ok: true });
+        }
+        return bad("method_not_allowed", 405);
+      } catch (error: any) { return bad(error?.message || "Ошибка музыкального плеера", 500); }
+    }
     const db = env.DB;
     let role: string | null = null;
     let admin = false;

@@ -177,7 +177,7 @@ export default {
           if (!headers.has("Content-Type")) headers.set("Content-Type", metadata.type || "audio/mpeg");
           const range = req.headers.get("Range");
           if (range) {
-            const match = /^bytes=(\\d*)-(\\d*)$/.exec(range);
+            const match = /^bytes=(\d*)-(\d*)$/.exec(range);
             if (!match) return new Response(null, { status: 416, headers: { "Content-Range": "bytes */" + object.size } });
             let start = match[1] ? Number(match[1]) : Math.max(0, object.size - Number(match[2] || 0));
             let end = match[1] ? (match[2] ? Number(match[2]) : object.size - 1) : object.size - 1;
@@ -202,7 +202,7 @@ export default {
           const bytes = await req.arrayBuffer();
           if (!bytes.byteLength || bytes.byteLength > 25 * 1024 * 1024) return bad("Файл пустой или превышает 25 МБ");
           const rawName = decodeURIComponent(req.headers.get("X-File-Name") || "music.mp3");
-          const name = rawName.replace(/[\\/\\r\\n]/g, "_").slice(0, 120) || "music.mp3";
+          const name = rawName.replaceAll("/", "_").replaceAll("\\", "_").replaceAll("\r", "_").replaceAll("\n", "_").slice(0, 120) || "music.mp3";
           const key = "vttk/music/current";
           await env.MUSIC.put(key, bytes, { httpMetadata: { contentType, cacheControl: "public, max-age=60" } });
           const next = JSON.stringify({ key, name, type: contentType, size: bytes.byteLength });

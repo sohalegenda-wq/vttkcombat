@@ -997,8 +997,16 @@ export default {
           await db.prepare("INSERT INTO camp_ai_reviews(fighter_id,bout_id,username,tactic,plan,result) VALUES(?,?,?,?,?,?) ON CONFLICT(fighter_id,bout_id) DO UPDATE SET tactic=excluded.tactic,plan='',result=excluded.result,created_at=datetime('now')").bind(f.id,bout.id,me.username,tactic,"",JSON.stringify(report)).run();
           const admins=(await db.prepare("SELECT tg_id FROM users WHERE username IN (SELECT username FROM admin_roles WHERE role IN ('owner','chief_admin','admin')) AND tg_id IS NOT NULL").all()).results as any[];
           const textReport="VTTK KOMBAT · ГОТОВАЯ СИМУЛЯЦИЯ\n"+f.name+" — "+opponent.name+"\n\nПобедитель: "+winner.name+"\nМетод: "+simulation.method+" · Раунд: "+simulation.round+"\nОценка тактики: "+simulation.score+"/100\nВесогонка: "+simulation.weight_cut+"\nСостояние: "+simulation.condition+"\nВосстановление: "+simulation.recovery+"\n\nХОД БОЯ\n"+simulation.simulation+"\n\nОтправил: @"+me.username;
-          for(const a of admins) await tg(env,"sendMessage",{chat_id:a.tg_id,text:textReport.slice(0,4000)});
-          return json({ok:true,simulation:report,sent_to_admins:admins.length});
+          let delivered=0;
+          for(const a of admins) {
+            try {
+              const sent=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:a.tg_id,text:textReport.slice(0,4000)})});
+              const payload:any=await sent.json().catch(()=>null);
+              if(sent.ok && payload?.ok) delivered++;
+              else console.error("Telegram simulation delivery failed",a.tg_id,payload);
+            } catch(error) { console.error("Telegram simulation delivery failed",a.tg_id,error); }
+          }
+          return json({ok:true,simulation:report,sent_to_admins:delivered});
         }
         case "/api/camp/draft": {
           const f=await myFighter(env,me.username);

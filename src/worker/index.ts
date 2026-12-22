@@ -743,8 +743,6 @@ export default {
             const allowed=["strike","defence","grap","stam"];
             const ops=changes.filter(x=>allowed.includes(x.skill)).map(x=>db.prepare(`UPDATE fighters SET ${x.skill}=? WHERE id=?`).bind(Number(x.original_value),fighterId));
             await db.batch([...ops,db.prepare("DELETE FROM admin_skill_changes WHERE fighter_id=?").bind(fighterId)]);
-          } else {
-            await db.prepare("DELETE FROM admin_skill_changes WHERE fighter_id=?").bind(fighterId);
           }
           return json({ok:true,reset:action==="accept"});
         }

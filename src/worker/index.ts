@@ -20,7 +20,7 @@ const QUESTS: [string, string, number][] = [
 ];
 
 async function ensureSchema(db: D1Database, admins: string): Promise<void> {
-const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=8").first<any>().catch(() => null);
+const ready = await db.prepare("SELECT version FROM app_schema_meta WHERE version=9").first<any>().catch(() => null);
 if (ready) return;
 const previous = await db.prepare("SELECT version FROM app_schema_meta WHERE version=1 AND NOT EXISTS (SELECT 1 FROM app_schema_meta WHERE version=2)").first<any>().catch(() => null);
 if (previous) {
@@ -39,6 +39,12 @@ if (previousV6) {
   await db.prepare("CREATE TABLE IF NOT EXISTS holiday_skill_bonuses (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, skill TEXT NOT NULL, amount INTEGER NOT NULL, scope TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS holiday_message_permissions (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, channel TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'available', message TEXT, created_at TEXT DEFAULT (datetime('now')))").run();
   await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (7)").run();
+  return;
+}
+const previousV8 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=8").first<any>().catch(() => null);
+if (previousV8) {
+  await db.prepare("CREATE TABLE IF NOT EXISTS admin_skill_changes (fighter_id INTEGER NOT NULL, skill TEXT NOT NULL CHECK(skill IN ('strike','defence','grap','stam')), original_value INTEGER NOT NULL, current_value INTEGER NOT NULL, modified_by TEXT NOT NULL, updated_at TEXT DEFAULT (datetime('now')), PRIMARY KEY(fighter_id,skill))").run();
+  await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES (9)").run();
   return;
 }
 const previousV7 = await db.prepare("SELECT version FROM app_schema_meta WHERE version=7").first<any>().catch(() => null);
@@ -389,6 +395,7 @@ export default {
           const myBout = user?.fighter_id ? await db.prepare("SELECT b.*, CASE WHEN b.a_id=? THEN fb.name ELSE fa.name END AS opponent_name, CASE WHEN b.a_id=? THEN fb.img ELSE fa.img END AS opponent_img FROM bouts b JOIN fighters fa ON fa.id=b.a_id JOIN fighters fb ON fb.id=b.b_id WHERE b.page=0 AND b.cancelled=0 AND b.winner_id IS NULL AND b.method IS NULL AND (b.a_id=? OR b.b_id=?) ORDER BY b.id DESC LIMIT 1").bind(user.fighter_id,user.fighter_id,user.fighter_id,user.fighter_id).first() : null;
           const campPlan = user?.fighter_id ? await db.prepare("SELECT * FROM fighter_camp_plans WHERE fighter_id=?").bind(user.fighter_id).first() : null;
           const campAiTemplate = admin ? await db.prepare("SELECT template FROM camp_ai_templates WHERE id=1").first<any>() : null;
+          const adminSkillChanges = admin ? (await db.prepare("SELECT c.*,f.name AS fighter_name FROM admin_skill_changes c JOIN fighters f ON f.id=c.fighter_id ORDER BY c.updated_at DESC,f.name").all()).results : [];
           const campAiSelected = user?.fighter_id ? !!(await db.prepare("SELECT 1 FROM camp_ai_participants p JOIN bouts b ON b.id=p.bout_id WHERE p.fighter_id=? AND b.page=0 AND b.cancelled=0 AND b.winner_id IS NULL AND b.method IS NULL AND lower(b.importance) IN ('main','co-main','main event','co-main event') LIMIT 1").bind(user.fighter_id).first()) : false;
           const campAiSelections = admin ? (await db.prepare("SELECT bout_id,fighter_id FROM camp_ai_participants").all()).results : [];
           const adminCategoryRequests = admin ? (await db.prepare("SELECT r.*,f.name,f.owner FROM category_requests r JOIN fighters f ON f.id=r.fighter_id WHERE r.status='pending' ORDER BY r.id DESC").all()).results : [];
@@ -409,7 +416,7 @@ export default {
           const broadcastRounds=(await db.prepare("SELECT * FROM broadcast_rounds ORDER BY broadcast_id,round_number").all()).results;
           const broadcastEvents=(await db.prepare("SELECT * FROM broadcast_events ORDER BY id").all()).results;
           const broadcastStats=(await db.prepare("SELECT s.*,f.name,f.img FROM broadcast_stats s JOIN fighters f ON f.id=s.fighter_id ORDER BY s.broadcast_id DESC,s.fighter_id").all()).results;
-          return json({ me: me.username, admin, role, maintenance, user, fighters, bouts, p4p, settings, online, bonus, camp, categories, myBout, campPlan, campAiTemplate, campAiSelected, campAiSelections, adminCategoryRequests, adminTakeRequests, notificationCount, broadcasts, broadcastRounds, broadcastEvents, broadcastStats, predictionSettings, myPredictions, predictionScores, myPredictionScore,
+          return json({ me: me.username, admin, role, maintenance, user, fighters, bouts, p4p, settings, online, bonus, camp, categories, myBout, campPlan, campAiTemplate, campAiSelected, campAiSelections, adminSkillChanges, adminCategoryRequests, adminTakeRequests, notificationCount, broadcasts, broadcastRounds, broadcastEvents, broadcastStats, predictionSettings, myPredictions, predictionScores, myPredictionScore,
             quests: await questState(env, me.username) });
         }
 
@@ -705,16 +712,41 @@ export default {
           need(admin);
           const allowed = ["name", "div", "img", "record", "status", "champion", "popularity", "strike", "defence", "grap", "stam", "rank", "balance", "owner", "unranked", "bmf_champion"];
           const fields = allowed.filter(k => body[k] !== undefined);
-          if (!body.id || !fields.length) return bad("Укажите бойца и поля для изменения");
+          const fighterId = Number(body.id);
+          if (!Number.isInteger(fighterId) || fighterId < 1 || !fields.length) return bad("Укажите бойца и поля для изменения");
+          const current = await db.prepare("SELECT id,strike,defence,grap,stam FROM fighters WHERE id=?").bind(fighterId).first<any>();
+          if (!current) return bad("Боец не найден");
           if (body.div !== undefined) { const cat=await db.prepare("SELECT key FROM weight_categories WHERE key=?").bind(body.div).first(); if(!cat) return bad("Неверный дивизион"); }
           for (const k of ["strike", "defence", "grap", "stam", "champion", "unranked", "rank", "popularity", "balance", "bmf_champion"]) {
-            if (body[k] !== undefined && !Number.isFinite(Number(body[k]))) return bad("Некорректное значение: " + k);
+            if (body[k] !== undefined && (!Number.isFinite(Number(body[k])) || (["strike","defence","grap","stam"].includes(k) && (Number(body[k])<0 || Number(body[k])>100)))) return bad("Некорректное значение: " + k);
           }
-          if (Number(body.bmf_champion)===1) await db.prepare("UPDATE fighters SET bmf_champion=0 WHERE id<>?").bind(body.id).run();
-          await db.prepare(
-            `UPDATE fighters SET ${fields.map((k, i) => `${k}=?${i + 1}`).join(",")} WHERE id=?${fields.length + 1}`
-          ).bind(...fields.map(k => k === "owner" ? (body[k] || null) : body[k]), body.id).run();
+          if (Number(body.bmf_champion)===1) await db.prepare("UPDATE fighters SET bmf_champion=0 WHERE id<>?").bind(fighterId).run();
+          const skillOps = ["strike","defence","grap","stam"].filter(k => body[k] !== undefined && Number(body[k]) !== Number(current[k])).map(k =>
+            db.prepare("INSERT INTO admin_skill_changes(fighter_id,skill,original_value,current_value,modified_by) VALUES(?,?,?,?,?) ON CONFLICT(fighter_id,skill) DO UPDATE SET current_value=excluded.current_value,modified_by=excluded.modified_by,updated_at=datetime('now')")
+              .bind(fighterId,k,Number(current[k]),Number(body[k]),me.username)
+          );
+          await db.batch([
+            ...skillOps,
+            db.prepare(`UPDATE fighters SET ${fields.map((k, i) => `${k}=?${i + 1}`).join(",")} WHERE id=?${fields.length + 1}`)
+              .bind(...fields.map(k => k === "owner" ? (body[k] || null) : body[k]), fighterId)
+          ]);
           return json({ ok: true });
+        }
+
+        case "/api/admin/skills/reset": {
+          need(admin);
+          const fighterId=Number(body.fighter_id), action=String(body.action||"");
+          if (!Number.isInteger(fighterId) || fighterId<1 || !["accept","reject"].includes(action)) return bad("Некорректный запрос");
+          const changes=(await db.prepare("SELECT skill,original_value,current_value FROM admin_skill_changes WHERE fighter_id=?").bind(fighterId).all()).results as any[];
+          if (!changes.length) return bad("Изменённые навыки не найдены");
+          if (action==="accept") {
+            const allowed=["strike","defence","grap","stam"];
+            const ops=changes.filter(x=>allowed.includes(x.skill)).map(x=>db.prepare(`UPDATE fighters SET ${x.skill}=? WHERE id=?`).bind(Number(x.original_value),fighterId));
+            await db.batch([...ops,db.prepare("DELETE FROM admin_skill_changes WHERE fighter_id=?").bind(fighterId)]);
+          } else {
+            await db.prepare("DELETE FROM admin_skill_changes WHERE fighter_id=?").bind(fighterId);
+          }
+          return json({ok:true,reset:action==="accept"});
         }
 
         case "/api/bout/add": {

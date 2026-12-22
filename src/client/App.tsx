@@ -705,7 +705,7 @@ function WeightCampTab({st,my,load}:any) {
   const [message,setMessage]=useState("");
   const [result,setResult]=useState<any>(null);
   const selected=new Set((st.campAiSelections||[]).map((x:any)=>String(x.bout_id)+":"+String(x.fighter_id)));
-  const activeBouts=(st.bouts||[]).filter((b:any)=>b.page===0&&!b.cancelled&&!b.winner_id&&!b.method&&["main","co-main","main event","co-main event"].includes(String(b.importance||"").toLowerCase()));
+  const activeBouts=(st.bouts||[]).filter((b:any)=>b.page===0&&!b.cancelled&&!b.winner_id&&!b.method&&["main","co-main","main event","co-main event","главный бой","со-главный бой"].includes(String(b.importance||"").toLowerCase()));
   const fighter=(id:number)=>(st.fighters||[]).find((x:any)=>Number(x.id)===Number(id));
   const toggle=async(boutId:number,fighterId:number,enabled:boolean)=>{
     const key=boutId+":"+fighterId;

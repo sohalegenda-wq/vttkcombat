@@ -1069,7 +1069,7 @@ export default {
           need(admin);
           const boutId=Number(body.bout_id), fighterId=Number(body.fighter_id), selected=body.selected===true;
           const bout=await db.prepare("SELECT id,a_id,b_id,importance FROM bouts WHERE id=? AND page=0 AND cancelled=0 AND winner_id IS NULL AND method IS NULL").bind(boutId).first<any>();
-          if(!bout || !["main","co-main","main event","co-main event"].includes(String(bout.importance||"").toLowerCase())) return bad("Выбрать можно только участников главного или соглавного боя");
+          if(!bout || !["main","co-main","main event","co-main event","главный бой","со-главный бой"].includes(String(bout.importance||"").toLowerCase())) return bad("Выбрать можно только участников главного или соглавного боя");
           if(fighterId!==Number(bout.a_id) && fighterId!==Number(bout.b_id)) return bad("Боец не участвует в этом бою");
           if(selected) await db.prepare("INSERT OR IGNORE INTO camp_ai_participants(bout_id,fighter_id,selected_by) VALUES(?,?,?)").bind(boutId,fighterId,me.username).run();
           else await db.prepare("DELETE FROM camp_ai_participants WHERE bout_id=? AND fighter_id=?").bind(boutId,fighterId).run();
@@ -1078,7 +1078,7 @@ export default {
         case "/api/camp/ai-submit": {
           const f=await myFighter(env,me.username);
           const bout=await db.prepare("SELECT id,importance,a_id,b_id FROM bouts WHERE page=0 AND cancelled=0 AND winner_id IS NULL AND method IS NULL AND (a_id=? OR b_id=?) ORDER BY id DESC LIMIT 1").bind(f.id,f.id).first<any>();
-          if(!bout || !["main","co-main","main event","co-main event"].includes(String(bout.importance||"").toLowerCase())) return bad("Проверка доступна участникам главного и соглавного боя");
+          if(!bout || !["main","co-main","main event","co-main event","главный бой","со-главный бой"].includes(String(bout.importance||"").toLowerCase())) return bad("Проверка доступна участникам главного и соглавного боя");
           const selected=await db.prepare("SELECT 1 FROM camp_ai_participants WHERE bout_id=? AND fighter_id=?").bind(bout.id,f.id).first();
           if(!selected) return bad("Администратор ещё не выбрал тебя для весогонки");
           const tactic=String(body.tactic||"").trim();

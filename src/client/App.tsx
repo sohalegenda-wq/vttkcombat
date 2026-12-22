@@ -877,6 +877,9 @@ function MoreTab({ st, call, setSheet }: any) {
       {st.adminCategoryRequests?.length>0 && <div className="card"><h4>Заявки на повышение веса</h4>{st.adminCategoryRequests.map((r:any)=><div className="li" key={r.id}><div className="g"><b>{r.name}</b><span className="mut">{r.from_div} → {r.to_div}</span></div><button className="btn sec" onClick={()=>call("/admin/category-request",{id:r.id,action:"approve"})}>Принять</button><button className="btn gray" onClick={()=>call("/admin/category-request",{id:r.id,action:"reject"})}>Отказать</button></div>)}</div>}
 
       <button className="btn sec" onClick={() => setSheet(
+        <><h3>Изменённые навыки</h3>{(st.adminSkillChanges||[]).length ? (st.adminSkillChanges||[]).map((x:any)=><div className="li" key={x.fighter_id+":"+x.skill}><div className="g"><b>{x.fighter_name}</b><span className="mut">{{strike:"Удар",defence:"Защита",grap:"Борьба",stam:"Выносливость"}[x.skill]}: {x.original_value} → {x.current_value}</span><span className="mut">Изменил @{x.modified_by}</span></div><button className="btn sec" style={{width:"auto",margin:0}} onClick={()=>setSheet(<><h3>Сбросить навыки {x.fighter_name}?</h3><p className="mut">После подтверждения значения вернутся к исходным.</p><div className="row"><button className="btn" onClick={()=>call("/admin/skills/reset",{fighter_id:x.fighter_id,action:"accept"})}>Принять</button><button className="btn gray" onClick={()=>call("/admin/skills/reset",{fighter_id:x.fighter_id,action:"reject"})}>Отказать</button></div></>)}>Сбросить</button></div>) : <p className="mut">Изменённых навыков нет.</p>}</>
+      )}>Изменённые навыки {(st.adminSkillChanges||[]).length ? "· "+st.adminSkillChanges.length : ""}</button>
+      <button className="btn sec" onClick={() => setSheet(
         <FighterEditor st={st} call={call} />
       )}>Редактировать профиль бойца</button>
       <button className="btn sec" onClick={() => setSheet(

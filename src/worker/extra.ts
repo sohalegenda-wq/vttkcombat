@@ -7,19 +7,21 @@ const titles:Record<string,string>={finish_win:"Выиграй досрочно"
 const kinds=[["best_fight","Лучший бой","bout"],["most_strikes","Больше всего ударов","bout"],["ko_fight","В каком бою будет нокаут","bout"],["sub_fight","В каком бою будет сабмишен","bout"],["most_takedowns","Больше всего тейкдаунов","bout"],["finish_count","Сколько будет досрочных","count"],["finish_or_decision","Чего будет больше: досрочных или решений","binary"],["split_decision","Будет ли раздельное решение","yesno"]] as const;
 
 export async function ensureExtraSchema(db:D1Database){
- if(await db.prepare("SELECT version FROM app_schema_meta WHERE version=10").first<any>().catch(()=>null))return;
+ if(await db.prepare("SELECT version FROM app_schema_meta WHERE version=11").first<any>().catch(()=>null))return;
  const sql=[
  "CREATE TABLE IF NOT EXISTS fighter_change_log(username TEXT PRIMARY KEY,changed_at TEXT NOT NULL,fighter_id INTEGER)",
  "CREATE TABLE IF NOT EXISTS fighter_release_requests(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL,fighter_id INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT DEFAULT(datetime('now')))",
  "CREATE TABLE IF NOT EXISTS fighter_sponsors(fighter_id INTEGER PRIMARY KEY,sponsor TEXT NOT NULL,condition TEXT NOT NULL,bout_id INTEGER,status TEXT NOT NULL DEFAULT 'active',created_at TEXT DEFAULT(datetime('now')))",
- "CREATE TABLE IF NOT EXISTS fighter_channels(fighter_id INTEGER PRIMARY KEY,username TEXT NOT NULL,channel TEXT NOT NULL,skill TEXT NOT NULL,next_threshold INTEGER NOT NULL DEFAULT 1000,last_checked TEXT)",
+ "CREATE TABLE IF NOT EXISTS fighter_channels(fighter_id INTEGER PRIMARY KEY,username TEXT NOT NULL,channel TEXT NOT NULL,skill TEXT NOT NULL,next_threshold INTEGER NOT NULL DEFAULT 5,last_checked TEXT)",
+ "CREATE TABLE IF NOT EXISTS fighter_channel_awards(fighter_id INTEGER NOT NULL,skill TEXT NOT NULL,awarded_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(fighter_id,skill))",
  "CREATE TABLE IF NOT EXISTS fantasy_cards(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active',created_by TEXT NOT NULL,created_at TEXT DEFAULT(datetime('now')))",
  "CREATE TABLE IF NOT EXISTS fantasy_questions(id INTEGER PRIMARY KEY AUTOINCREMENT,card_id INTEGER NOT NULL,kind TEXT NOT NULL,title TEXT NOT NULL,options TEXT NOT NULL,correct_value TEXT,resolved INTEGER NOT NULL DEFAULT 0)",
  "CREATE TABLE IF NOT EXISTS fantasy_answers(id INTEGER PRIMARY KEY AUTOINCREMENT,question_id INTEGER NOT NULL,username TEXT NOT NULL,value TEXT NOT NULL,paid INTEGER NOT NULL DEFAULT 0,UNIQUE(question_id,username))",
  "CREATE TABLE IF NOT EXISTS fantasy_scores(username TEXT PRIMARY KEY,earned INTEGER NOT NULL DEFAULT 0,correct INTEGER NOT NULL DEFAULT 0)"
  ];
  for(const s of sql)await db.prepare(s).run();
- await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES(10)").run();
+ await db.prepare("UPDATE fighter_channels SET next_threshold=5 WHERE next_threshold=1000").run();
+ await db.prepare("INSERT OR IGNORE INTO app_schema_meta(version) VALUES(11)").run();
 }
 async function notifyAdmins(db:D1Database,env:Env,message:string){
  await db.prepare("INSERT INTO notifications(text) VALUES(?)").bind(message).run();
@@ -47,6 +49,35 @@ export async function resolveSponsorForBout(db:D1Database,env:Env,boutId:number,
   await db.prepare("UPDATE fighter_sponsors SET condition=?,status='active',bout_id=? WHERE fighter_id=?").bind(conditions[Math.floor(Math.random()*conditions.length)],boutId,id).run();
  }
 }
+const subscriberMilestones=[5,11,17,23,29,35,41,47,53,60,66];
+async function checkChannelMilestones(db:D1Database,env:Env,f:any,c:any,username:string){
+ const res=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/getChatMemberCount?chat_id=@"+c.channel);
+ const data:any=await res.json().catch(()=>({}));
+ if(!data.ok)throw new Error("Добавь бота администратором публичного канала");
+ const count=Number(data.result||0);
+ let threshold=Number(c.next_threshold||5),awarded=0;
+ while(subscriberMilestones.includes(threshold)&&count>=threshold){
+  const skill=String(c.skill);
+  const current=await db.prepare("SELECT awarded_count FROM fighter_channel_awards WHERE fighter_id=? AND skill=?").bind(f.id,skill).first<any>();
+  const used=Number(current?.awarded_count||0);
+  if(used<3){
+   const col=({strike:"strike",defence:"defence",grap:"grap",stam:"stam"} as any)[skill];
+   await db.batch([
+    db.prepare("INSERT INTO fighter_channel_awards(fighter_id,skill,awarded_count) VALUES(?,?,1) ON CONFLICT(fighter_id,skill) DO UPDATE SET awarded_count=MIN(3,awarded_count+1)").bind(f.id,skill),
+    db.prepare("UPDATE fighters SET "+col+"=MIN(100,"+col+"+1) WHERE id=?").bind(f.id)
+   ]);
+   awarded++;
+  }
+  const index=subscriberMilestones.indexOf(threshold);
+  threshold=subscriberMilestones[index+1]||67;
+ }
+ await db.prepare("UPDATE fighter_channels SET next_threshold=?,last_checked=datetime('now') WHERE fighter_id=?").bind(threshold,f.id).run();
+ if(awarded){
+  const u=await db.prepare("SELECT tg_id FROM users WHERE username=?").bind(username).first<any>();
+  if(u?.tg_id)await tg(env,"sendMessage",{chat_id:u.tg_id,text:"Порог подписчиков достигнут ("+count+"). Навык "+c.skill+" повышен на +"+awarded+"%. Лимит навыка: 3%."});
+ }
+ return {count,next_threshold:threshold,awarded};
+}
 export async function handleExtra(path:string,env:Env,username:string,admin:boolean,body:any):Promise<Response|null>{
  if(!path.startsWith("/api/extra/"))return null;
  const db=env.DB,needAdmin=()=>{if(!admin)throw new Error("forbidden");};
@@ -58,19 +89,11 @@ export async function handleExtra(path:string,env:Env,username:string,admin:bool
   const sponsor=fid?await db.prepare("SELECT * FROM fighter_sponsors WHERE fighter_id=?").bind(fid).first<any>():null;
   let channel=fid?await db.prepare("SELECT * FROM fighter_channels WHERE fighter_id=?").bind(fid).first<any>():null;
   if(channel&&(!channel.last_checked||Date.now()-Date.parse(String(channel.last_checked).replace(" ","T")+"Z")>3600000)){
-   const check=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/getChatMemberCount?chat_id=@"+channel.channel);
-   const data:any=await check.json().catch(()=>({}));
-   if(data.ok){
-    const count=Number(data.result||0),threshold=Number(channel.next_threshold||1000);
-    if(count>=threshold){
-     const col=({strike:"strike",defence:"defence",grap:"grap",stam:"stam"} as any)[channel.skill];
-     await db.prepare("UPDATE fighters SET "+col+"=MIN(100,"+col+"+1) WHERE id=?").bind(fid).run();
-     await db.prepare("UPDATE fighter_channels SET next_threshold=next_threshold+1000,last_checked=datetime('now') WHERE fighter_id=?").bind(fid).run();
-     const u=await db.prepare("SELECT tg_id FROM users WHERE username=?").bind(username).first<any>();
-     if(u?.tg_id)await tg(env,"sendMessage",{chat_id:u.tg_id,text:"Порог подписчиков достигнут ("+count+"). Навык "+channel.skill+" повышен на 1."});
-     channel=await db.prepare("SELECT * FROM fighter_channels WHERE fighter_id=?").bind(fid).first<any>();
-    }else await db.prepare("UPDATE fighter_channels SET last_checked=datetime('now') WHERE fighter_id=?").bind(fid).run();
-   }
+   await checkChannelMilestones(db,env,{id:fid},channel,username);
+   channel=await db.prepare("SELECT * FROM fighter_channels WHERE fighter_id=?").bind(fid).first<any>();
+  }
+  if(channel){
+   channel.awards=(await db.prepare("SELECT skill,awarded_count FROM fighter_channel_awards WHERE fighter_id=?").bind(fid).all<any>()).results;
   }
   const changeRequest=await db.prepare("SELECT * FROM fighter_release_requests WHERE username=? ORDER BY id DESC LIMIT 1").bind(username).first<any>();
   const changedAt=(await db.prepare("SELECT changed_at FROM fighter_change_log WHERE username=?").bind(username).first<any>())?.changed_at||null;
@@ -125,15 +148,11 @@ export async function handleExtra(path:string,env:Env,username:string,admin:bool
  case "/api/extra/channel/set":{
   const f=await me(),channel=String(body.channel||"").trim().replace(/^https?:\/\/(www\.)?t\.me\//i,"").replace(/^@/,"").replace(/\/$/,""),skill=String(body.skill||"");
   if(!/^[a-zA-Z0-9_]{5,32}$/.test(channel)||!["strike","defence","grap","stam"].includes(skill))return bad("Укажи публичный канал и навык");
-  await db.prepare("INSERT INTO fighter_channels(fighter_id,username,channel,skill,next_threshold) VALUES(?,?,?,?,1000) ON CONFLICT(fighter_id) DO UPDATE SET username=excluded.username,channel=excluded.channel,skill=excluded.skill,last_checked=NULL").bind(f.id,username,channel,skill).run();return json({ok:true});
+  await db.prepare("INSERT INTO fighter_channels(fighter_id,username,channel,skill,next_threshold) VALUES(?,?,?,?,5) ON CONFLICT(fighter_id) DO UPDATE SET username=excluded.username,channel=excluded.channel,skill=excluded.skill,last_checked=NULL").bind(f.id,username,channel,skill).run();return json({ok:true});
  }
  case "/api/extra/channel/check":{
   const f=await me(),c=await db.prepare("SELECT * FROM fighter_channels WHERE fighter_id=?").bind(f.id).first<any>();if(!c)return bad("Сначала привяжи канал");
-  const res=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/getChatMemberCount?chat_id=@"+c.channel),p:any=await res.json().catch(()=>({}));if(!p.ok)return bad("Добавь бота администратором публичного канала");
-  const count=Number(p.result||0),threshold=Number(c.next_threshold||1000);if(count<threshold)return json({ok:true,count,threshold,awarded:false});
-  const col=({strike:"strike",defence:"defence",grap:"grap",stam:"stam"} as any)[c.skill];
-  await db.batch([db.prepare("UPDATE fighters SET "+col+"=MIN(100,"+col+"+1) WHERE id=?").bind(f.id),db.prepare("UPDATE fighter_channels SET next_threshold=next_threshold+1000,last_checked=datetime('now') WHERE fighter_id=?").bind(f.id)]);
-  const u=await db.prepare("SELECT tg_id FROM users WHERE username=?").bind(username).first<any>();if(u?.tg_id)await tg(env,"sendMessage",{chat_id:u.tg_id,text:"Подписчиков: "+count+". Навык "+c.skill+" повышен на 1."});return json({ok:true,count,threshold,awarded:true});
+  const result=await checkChannelMilestones(db,env,f,c,username);return json({ok:true,...result});
  }
  case "/api/extra/fantasy/create":{
   needAdmin();const title=String(body.title||"").trim().slice(0,80),ids=Array.isArray(body.bout_ids)?[...new Set(body.bout_ids.map(Number))]:[];if(!title||ids.length<1||ids.length>3)return bad("Название и от 1 до 3 боёв обязательны");

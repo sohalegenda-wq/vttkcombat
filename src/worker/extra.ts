@@ -56,7 +56,22 @@ export async function handleExtra(path:string,env:Env,username:string,admin:bool
   const u=await db.prepare("SELECT fighter_id FROM users WHERE username=?").bind(username).first<any>(),fid=Number(u?.fighter_id||0);
   if(fid) await assignSponsor(db,fid);
   const sponsor=fid?await db.prepare("SELECT * FROM fighter_sponsors WHERE fighter_id=?").bind(fid).first<any>():null;
-  const channel=fid?await db.prepare("SELECT * FROM fighter_channels WHERE fighter_id=?").bind(fid).first<any>():null;
+  let channel=fid?await db.prepare("SELECT * FROM fighter_channels WHERE fighter_id=?").bind(fid).first<any>():null;
+  if(channel&&(!channel.last_checked||Date.now()-Date.parse(String(channel.last_checked).replace(" ","T")+"Z")>3600000)){
+   const check=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/getChatMemberCount?chat_id=@"+channel.channel);
+   const data:any=await check.json().catch(()=>({}));
+   if(data.ok){
+    const count=Number(data.result||0),threshold=Number(channel.next_threshold||1000);
+    if(count>=threshold){
+     const col=({strike:"strike",defence:"defence",grap:"grap",stam:"stam"} as any)[channel.skill];
+     await db.prepare("UPDATE fighters SET "+col+"=MIN(100,"+col+"+1) WHERE id=?").bind(fid).run();
+     await db.prepare("UPDATE fighter_channels SET next_threshold=next_threshold+1000,last_checked=datetime('now') WHERE fighter_id=?").bind(fid).run();
+     const u=await db.prepare("SELECT tg_id FROM users WHERE username=?").bind(username).first<any>();
+     if(u?.tg_id)await tg(env,"sendMessage",{chat_id:u.tg_id,text:"Порог подписчиков достигнут ("+count+"). Навык "+channel.skill+" повышен на 1."});
+     channel=await db.prepare("SELECT * FROM fighter_channels WHERE fighter_id=?").bind(fid).first<any>();
+    }else await db.prepare("UPDATE fighter_channels SET last_checked=datetime('now') WHERE fighter_id=?").bind(fid).run();
+   }
+  }
   const changeRequest=await db.prepare("SELECT * FROM fighter_release_requests WHERE username=? ORDER BY id DESC LIMIT 1").bind(username).first<any>();
   const changedAt=(await db.prepare("SELECT changed_at FROM fighter_change_log WHERE username=?").bind(username).first<any>())?.changed_at||null;
   const card=await db.prepare("SELECT * FROM fantasy_cards WHERE status='active' ORDER BY id DESC LIMIT 1").first<any>();

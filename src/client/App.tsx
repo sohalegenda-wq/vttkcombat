@@ -260,7 +260,7 @@ export default function App() {
       </>
     ),
 
-    card: <CardTab st={st} call={call} setSheet={setSheet} byId={byId} />,
+    card: <CardTab st={st} call={call} setSheet={setSheet} byId={byId} setTab={setTab} />,
     camp: <WeightCampTab st={st} my={my} load={load} />,
     holiday: <HolidayTab st={st} load={load} />,
     broadcasts: <BroadcastsTab st={st} call={call} setSheet={setSheet} load={load} />,
@@ -301,7 +301,7 @@ export default function App() {
       <Snowfall />
       <div className="wrap">{screens[tab]}</div>
       <nav>
-        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["broadcasts", "Трансляции"], ["clubs", "Клубы"], ["journalism", "Журналистика"], ["stats", "Статистика"], ["camp", "Весогонка + AI"], ["holiday", "Новогоднее событие"], ["training", "Тренировки"], ["fighters", "Бойцы"], ["extra", "Дополнительно"], ["more", "Ещё"]]
+        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["broadcasts", "Трансляции"], ["clubs", "Клубы"], ["journalism", "Журналистика"], ["stats", "Статистика"], ["camp", "Весогонка + AI"], ["holiday", "Новогоднее событие"], ["training", "Тренировки"], ["fighters", "Бойцы"], ["extra", "Фэнтези-кард"], ["more", "Ещё"]]
           .map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}
       </nav>
 
@@ -537,7 +537,7 @@ function ItemsSheet({ items, st, call }: any) {
   </>;
 }
 
-function CardTab({ st, call, setSheet, byId }: any) {
+function CardTab({ st, call, setSheet, byId, setTab }: any) {
   const my = st.fighters.find((f:any)=>f.id===st.user?.fighter_id);
   const [page, setPage] = useState(0);
   const bouts = st.bouts.filter((b: any) => b.page === page);
@@ -592,7 +592,7 @@ function CardTab({ st, call, setSheet, byId }: any) {
   return <>
     <div className="card">
       <div style={{ display: "flex", alignItems: "center" }}>
-        <h3>{page === 0 ? "Кард" : "Следующие карды"}</h3>
+        <h3>{page === 0 ? "Кард" : "Следующие карды"}</h3><button className="btn sec" style={{marginLeft:"auto"}} onClick={()=>setTab("extra")}>Фэнтези-кард</button>
       </div>
       <div style={{marginTop:8,padding:10,borderRadius:12,background:"var(--soft, rgba(80,120,180,.08))"}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>

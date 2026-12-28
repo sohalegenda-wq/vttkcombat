@@ -35,7 +35,9 @@ export async function resolveSponsorForBout(db:D1Database,env:Env,boutId:number,
  const b=await db.prepare("SELECT a_id,b_id FROM bouts WHERE id=?").bind(boutId).first<any>();if(!b)return;
  for(const id of [Number(b.a_id),Number(b.b_id)]){
   const c=await db.prepare("SELECT * FROM fighter_sponsors WHERE fighter_id=? AND status='active'").bind(id).first<any>();if(!c)continue;
-  const won=winnerId===id,stats=await db.prepare("SELECT COALESCE(SUM(s.takedowns),0) td FROM broadcast_stats s JOIN broadcasts b ON b.id=s.broadcast_id WHERE b.bout_id=? AND s.fighter_id=?").bind(boutId,id).first<any>();
+  const won=winnerId===id;
+  if(c.condition==="bonus"&&won) continue;
+  const stats=await db.prepare("SELECT COALESCE(SUM(s.takedowns),0) td FROM broadcast_stats s JOIN broadcasts b ON b.id=s.broadcast_id WHERE b.bout_id=? AND s.fighter_id=?").bind(boutId,id).first<any>();
   let success=c.condition==="finish_win"?won&&!["DEC","DRAW"].includes(method):c.condition==="ko_win"?won&&["KO","TKO"].includes(method):c.condition==="two_takedowns"?Number(stats?.td||0)>=2:false;
   const amount=success?30000:(won?0:-10000);
   if(amount)await db.prepare("UPDATE fighters SET balance=MAX(0,balance+?) WHERE id=?").bind(amount,id).run();
@@ -79,7 +81,7 @@ export async function handleExtra(path:string,env:Env,username:string,admin:bool
    await db.batch([
     db.prepare("UPDATE fighters SET owner=NULL,record='0-0-0',balance=10000,status='Проспект',champion=0,bmf_champion=0,boost=NULL WHERE id=? AND owner=?").bind(r.fighter_id,r.username),
     db.prepare("UPDATE users SET fighter_id=NULL WHERE username=?").bind(r.username),
-    db.prepare("INSERT INTO fighter_change_log(username,changed_at,fighter_id) VALUES(?,datetime('now'),?) ON CONFLICT(username) DO UPDATE SET changed_at=excluded.changed_at,fighter_id=excluded.fighter_id").bind(r.username,r.fighter_id)
+    db.prepare("INSERT INTO fighter_change_log(username,changed_at,fighter_id) VALUES(?,datetime('now','-14 days'),?) ON CONFLICT(username) DO UPDATE SET changed_at=excluded.changed_at,fighter_id=excluded.fighter_id").bind(r.username,r.fighter_id)
    ]);
   }
   await db.prepare("UPDATE fighter_release_requests SET status=? WHERE id=?").bind(action==="accept"?"accepted":"rejected",id).run();

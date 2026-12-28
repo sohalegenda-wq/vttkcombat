@@ -27,6 +27,7 @@ export default function App() {
     if (!s.maintenance || s.admin) {
       const features = await api("/features/state").catch((e:any)=>({error:e.message,clubs:[],members:[],requests:[],myRequest:null,invites:[],myClub:null,myBout:null,seconds:[],chosenSeconds:[],posts:[],conferences:[],messages:[],selectedFighters:[]}));
       s.features = features;
+      s.extra = await api("/extra/state").catch(()=>({questions:[],answers:[],scores:[],pending:[],clubData:[],bouts:[]}));
     }
     setSt(s);
     if (s.bonus) setSheet(
@@ -97,7 +98,7 @@ export default function App() {
                 <img src={f.img} alt={f.name} style={{ width: "100%", borderRadius: 12, maxHeight: 220, objectFit: "cover", objectPosition: "top" }} />
                 <p className="mut">{divTitle(f.div)} · #{f.rank} · {f.record}</p>
                 {f.owner ? <p className="mut">Занят: @{f.owner}</p>
-                  : <button className="btn" onClick={() => call("/fighter/take", { id: f.id })}>Выбрать</button>}
+                  : <button className="btn" onClick={() => call("/extra/fighter/select", { fighter_id: f.id })}>Выбрать</button>}
               </>
             )}>
               <span className={"tag" + (f.owner ? " busy" : "")}>{f.owner ? "занят" : "свободно"}</span>
@@ -298,7 +299,7 @@ export default function App() {
       <Snowfall />
       <div className="wrap">{screens[tab]}</div>
       <nav>
-        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["broadcasts", "Трансляции"], ["clubs", "Клубы"], ["journalism", "Журналистика"], ["stats", "Статистика"], ["camp", "Весогонка + AI"], ["holiday", "Новогоднее событие"], ["training", "Тренировки"], ["fighters", "Бойцы"], ["more", "Ещё"]]
+        {[["profile", "Профиль"], ["roster", "Ростер"], ["card", "Кард"], ["broadcasts", "Трансляции"], ["clubs", "Клубы"], ["journalism", "Журналистика"], ["stats", "Статистика"], ["camp", "Весогонка + AI"], ["holiday", "Новогоднее событие"], ["training", "Тренировки"], ["fighters", "Бойцы"], ["extra", "Дополнительно"], ["more", "Ещё"]]
           .map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}
       </nav>
 

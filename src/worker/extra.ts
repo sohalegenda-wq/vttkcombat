@@ -64,10 +64,11 @@ export async function handleExtra(path:string,env:Env,username:string,admin:bool
   const answers=card?(await db.prepare("SELECT a.* FROM fantasy_answers a JOIN fantasy_questions q ON q.id=a.question_id WHERE q.card_id=? AND a.username=?").bind(card.id,username).all<any>()).results:[];
   const scores=(await db.prepare("SELECT * FROM fantasy_scores ORDER BY earned DESC,correct DESC LIMIT 30").all<any>()).results;
   const pending=admin?(await db.prepare("SELECT * FROM fighter_release_requests WHERE status='pending' ORDER BY id DESC").all<any>()).results:[];
+  const sponsorRequests=admin?(await db.prepare("SELECT s.*,f.name AS fighter_name,f.owner FROM fighter_sponsors s JOIN fighters f ON f.id=s.fighter_id WHERE s.condition='bonus' AND s.status='active' ORDER BY f.name").all<any>()).results:[];
   const clubData=admin?(await db.prepare("SELECT c.id,c.name,c.points,m.username,m.fighter_id,f.name fighter_name FROM clubs c LEFT JOIN club_members m ON m.club_id=c.id LEFT JOIN fighters f ON f.id=m.fighter_id ORDER BY c.name").all<any>()).results:[];
   const bouts=(await db.prepare("SELECT b.id,b.a_id,b.b_id,b.tournament,b.importance,fa.name a_name,fb.name b_name FROM bouts b JOIN fighters fa ON fa.id=b.a_id JOIN fighters fb ON fb.id=b.b_id WHERE b.cancelled=0 ORDER BY b.page,b.id").all<any>()).results;
   const allCards=admin?(await db.prepare("SELECT * FROM fantasy_cards ORDER BY id DESC LIMIT 10").all<any>()).results:[];
-  return json({sponsor,channel,changeRequest,changedAt,card,questions:questions.map((q:any)=>({...q,options:JSON.parse(q.options||"[]")})),answers,scores,pending,clubData,bouts,allCards});
+  return json({sponsor,channel,changeRequest,changedAt,sponsorRequests,card,questions:questions.map((q:any)=>({...q,options:JSON.parse(q.options||"[]")})),answers,scores,pending,clubData,bouts,allCards});
  }
  case "/api/extra/fighter/release-request":{
   const f=await me();if(await db.prepare("SELECT 1 FROM fighter_release_requests WHERE username=? AND status='pending'").bind(username).first())return bad("Заявка уже ожидает решения");

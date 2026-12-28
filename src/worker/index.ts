@@ -1,6 +1,7 @@
 import { Env, getUser, tg } from "./auth";
 import { SEED } from "./fighters";
 import { awardClubWin, handleFeatures } from "./features";
+import { ensureExtraSchema, handleExtra, resolveSponsorForBout } from "./extra";
 export { FightRoom } from "./room";
 
 const json = (d: unknown, s = 200) =>
@@ -266,6 +267,7 @@ export default {
     try {
 
       await ensureSchema(db, env.ADMINS);
+      await ensureExtraSchema(db);
       const roleRow = await db.prepare("SELECT role FROM admin_roles WHERE username=?").bind(me.username).first<any>();
       role = roleRow?.role || null;
       admin = role === "owner" || role === "chief_admin" || role === "admin";
@@ -278,6 +280,8 @@ export default {
         await db.prepare("INSERT INTO app_runtime_settings(key,value,updated_at) VALUES ('maintenance',?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=datetime('now')").bind(enabled ? "1" : "0").run();
         return json({ ok: true, maintenance: enabled });
       }
+      const extraResponse = await handleExtra(path, env, me.username, admin, body);
+      if (extraResponse) return extraResponse;
       const featureResponse = await handleFeatures(path, env, me.username, admin, body);
       if (featureResponse) return featureResponse;
       if (path === "/api/camp/template/delete") {
@@ -922,6 +926,7 @@ export default {
           await db.prepare("DELETE FROM training_sessions WHERE fighter_id IN (?,?)").bind(W.id,L.id).run();
           await db.batch(ops);
           if (!isDraw) await awardClubWin(db,Number(b.id),Number(body.winner));
+          await resolveSponsorForBout(db, env, Number(body.id), isDraw ? null : Number(body.winner), String(body.method));
           return json({ ok: true });
         }
 

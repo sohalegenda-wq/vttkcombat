@@ -53,6 +53,7 @@ export async function handleExtra(path:string,env:Env,username:string,admin:bool
  try{switch(path){
  case "/api/extra/state":{
   const u=await db.prepare("SELECT fighter_id FROM users WHERE username=?").bind(username).first<any>(),fid=Number(u?.fighter_id||0);
+  if(fid) await assignSponsor(db,fid);
   const sponsor=fid?await db.prepare("SELECT * FROM fighter_sponsors WHERE fighter_id=?").bind(fid).first<any>():null;
   const channel=fid?await db.prepare("SELECT * FROM fighter_channels WHERE fighter_id=?").bind(fid).first<any>():null;
   const changeRequest=await db.prepare("SELECT * FROM fighter_release_requests WHERE username=? ORDER BY id DESC LIMIT 1").bind(username).first<any>();
@@ -81,6 +82,9 @@ export async function handleExtra(path:string,env:Env,username:string,admin:bool
    await db.batch([
     db.prepare("UPDATE fighters SET owner=NULL,record='0-0-0',balance=10000,status='Проспект',champion=0,bmf_champion=0,boost=NULL WHERE id=? AND owner=?").bind(r.fighter_id,r.username),
     db.prepare("UPDATE users SET fighter_id=NULL WHERE username=?").bind(r.username),
+    db.prepare("DELETE FROM history WHERE fighter_id=?").bind(r.fighter_id),
+    db.prepare("DELETE FROM items WHERE fighter_id=?").bind(r.fighter_id),
+    db.prepare("DELETE FROM club_members WHERE fighter_id=?").bind(r.fighter_id),
     db.prepare("INSERT INTO fighter_change_log(username,changed_at,fighter_id) VALUES(?,datetime('now','-14 days'),?) ON CONFLICT(username) DO UPDATE SET changed_at=excluded.changed_at,fighter_id=excluded.fighter_id").bind(r.username,r.fighter_id)
    ]);
   }

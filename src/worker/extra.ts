@@ -34,7 +34,7 @@ async function assignSponsor(db:D1Database,id:number){
 export async function resolveSponsorForBout(db:D1Database,env:Env,boutId:number,winnerId:number|null,method:string){
  const b=await db.prepare("SELECT a_id,b_id FROM bouts WHERE id=?").bind(boutId).first<any>();if(!b)return;
  for(const id of [Number(b.a_id),Number(b.b_id)]){
-  const c=await db.prepare("SELECT * FROM fighter_sponsors WHERE fighter_id=? AND status='active'").bind(id).first<any>();if(!c)continue;
+  const c=await db.prepare("SELECT * FROM fighter_sponsors WHERE fighter_id=? AND status='active'").bind(id).first<any>();if(!c||Number(c.bout_id||0)===boutId)continue;
   const won=winnerId===id;
   if(method==="DRAW") continue;
   if(c.condition==="bonus"&&won) continue;

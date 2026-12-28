@@ -44,7 +44,7 @@ export async function resolveSponsorForBout(db:D1Database,env:Env,boutId:number,
   if(amount)await db.prepare("UPDATE fighters SET balance=MAX(0,balance+?) WHERE id=?").bind(amount,id).run();
   const u=await db.prepare("SELECT tg_id FROM users WHERE fighter_id=?").bind(id).first<any>();
   if(u?.tg_id&&amount)await tg(env,"sendMessage",{chat_id:u.tg_id,text:success?"Спонсор "+c.sponsor+": условие выполнено. Начислено 30 000.":"Спонсор "+c.sponsor+": поражение. Списано 10 000."});
-  await db.prepare("UPDATE fighter_sponsors SET status='completed' WHERE fighter_id=?").bind(id).run();
+  await db.prepare("UPDATE fighter_sponsors SET condition=?,status='active',bout_id=? WHERE fighter_id=?").bind(conditions[Math.floor(Math.random()*conditions.length)],boutId,id).run();
  }
 }
 export async function handleExtra(path:string,env:Env,username:string,admin:boolean,body:any):Promise<Response|null>{
@@ -119,7 +119,7 @@ export async function handleExtra(path:string,env:Env,username:string,admin:bool
  }
  case "/api/extra/sponsor/bonus":{
   needAdmin();const id=Number(body.fighter_id),c=await db.prepare("SELECT * FROM fighter_sponsors WHERE fighter_id=? AND status='active' AND condition='bonus'").bind(id).first<any>();if(!c)return bad("Нет активного условия «Получи бонус»");
-  await db.batch([db.prepare("UPDATE fighters SET balance=balance+30000 WHERE id=?").bind(id),db.prepare("UPDATE fighter_sponsors SET status='completed' WHERE fighter_id=?").bind(id)]);
+  await db.batch([db.prepare("UPDATE fighters SET balance=balance+30000 WHERE id=?").bind(id),db.prepare("UPDATE fighter_sponsors SET condition=?,status='active' WHERE fighter_id=?").bind(conditions[Math.floor(Math.random()*conditions.length)],id)]);
   const u=await db.prepare("SELECT tg_id FROM users WHERE fighter_id=?").bind(id).first<any>();if(u?.tg_id)await tg(env,"sendMessage",{chat_id:u.tg_id,text:"Спонсор "+c.sponsor+": начислен бонус 30 000."});return json({ok:true});
  }
  case "/api/extra/channel/set":{

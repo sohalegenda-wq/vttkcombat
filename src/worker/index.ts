@@ -518,6 +518,7 @@ export default {
             db.prepare("UPDATE broadcast_rounds SET elapsed_seconds=elapsed_seconds+CASE WHEN timer_running=1 AND timer_started_at IS NOT NULL THEN MAX(0,CAST((julianday('now')-julianday(timer_started_at))*86400 AS INTEGER)) ELSE 0 END,timer_started_at=NULL,timer_running=0,status='finished',ended_at=datetime('now') WHERE broadcast_id=? AND status='active'").bind(id)
           ]);
           if (winner!=="") await awardClubWin(db,Number(b.bout_id),Number(winner));
+          await resolveSponsorForBout(db, env, Number(b.bout_id), winner===""?null:Number(winner), method);
           return json({ok:true});
         }
         case "/api/broadcast/delete": {
